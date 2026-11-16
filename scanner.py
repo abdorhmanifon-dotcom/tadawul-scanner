@@ -1,593 +1,933 @@
-# -*- coding: utf-8 -*-
-"""مراقب تداول: نفس منطق مؤشر Pine (الإشارات المؤكدة ✅ فقط) ويرسل تلقرام."""
-import os, json, time
+import io
 import numpy as np
 import pandas as pd
 
-# ====================== الإعدادات ======================
-SYMBOLS = ["2030", "2381", "4030", "1301", "1304", "1322", "1323", "1324", "1325",
-           "2090", "2150", "4143", "1212", "1214", "2040", "2110", "2320", "2160",
-           "4145", "4147", "1833", "1834", "4031", "4260", "4261", "4011", "1830",
-           "4292", "4050", "4051", "4191", "4162", "4163", "2100", "2270"]
-TFS = ["30m", "1h", "4h", "1d"]
-PREFIX = "My Alerts"
-TZ = "Asia/Riyadh"
-DELAY_MIN = 15          # تأخير بيانات Yahoo التقريبي (دقائق)
-SCAN_LAST = 2           # نفحص آخر كم شمعة مغلقة (والمكرر ما يتكرر بفضل state.json)
-TREND_FILTER = "mark"   # none = بدون | mark = تمييز عكس الاتجاه | only = مع الاتجاه فقط
-MIN_SCORE = 3           # أقل درجة توافق من 5 (0 = بدون فلتر)
-EXTRA_PATTERNS = False  # الشموع الإضافية (نجوم، جنود، داخلية، ملقط، دوجي...) False = مطفية لتقليل الإزعاج
-GAP_DAY_OPEN_ONLY = True  # في فريمات الدقائق/الساعات: الفجوة تُحسب فقط عند أول شمعة باليوم
-STATE_FILE = "state.json"
+# ===================== الإعدادات =====================
+SYMBOLS = {
+    # ========== السوق السعودي (غير مالي + غير إسمنت) ==========
+    "2222.SR": "أرامكو السعودية",
+    "1211.SR": "معادن",
+    "7010.SR": "الاتصالات السعودية",
+    "2010.SR": "سابك",
+    "2082.SR": "أكوا باور",
+    "4013.SR": "سليمان الحبيب",
+    "5110.SR": "الكهرباء السعودية",
+    "2020.SR": "سابك للمغذيات الزراعية",
+    "7020.SR": "موبايلي",
+    "2280.SR": "المراعي",
+    "4030.SR": "البحري",
+    "2380.SR": "بترو رابغ",
+    "7203.SR": "علم",
+    "7202.SR": "سلوشنز",
+    "4190.SR": "جرير",
+    "4300.SR": "دار الأركان",
+    "2382.SR": "أديس",
+    "2381.SR": "الحفر العربية",
+    "2030.SR": "المصافي",
+    "4001.SR": "العثيم",
+    "2050.SR": "صافولا",
+    "1212.SR": "أسترا الصناعية",
+    "4002.SR": "المواساة",
+    "4004.SR": "دله الصحية",
+    "4007.SR": "الحمادي",
+    "4009.SR": "السعودي الألماني",
+    "1830.SR": "لجام",
+    "4142.SR": "كابلات الرياض",
+    "1303.SR": "الصناعات الكهربائية",
+    "2290.SR": "ينساب",
+    "2310.SR": "سبكيم",
+    "2330.SR": "المتقدمة",
+    "2350.SR": "كيان السعودية",
+    "2060.SR": "التصنيع",
+    "1201.SR": "تكوين",
+    "1202.SR": "مبكو",
+    "1210.SR": "بي سي آي",
+    "1301.SR": "أسلاك",
+    "1304.SR": "اليمامة للحديد",
+    "1320.SR": "أنابيب السعودية",
+    "1321.SR": "أنابيب الشرق",
+    "1322.SR": "أماك",
+    "2001.SR": "كيمانول",
+    "2090.SR": "جبسكو",
+    "2150.SR": "زجاج",
+    "2170.SR": "اللجين",
+    "2180.SR": "فيبكو",
+    "2200.SR": "أنابيب",
+    "2210.SR": "نماء للكيماويات",
+    "2220.SR": "معدنية",
+    "2223.SR": "لوبريف",
+    "2300.SR": "صناعة الورق",
+    "2040.SR": "الخزف السعودي",
+    "2110.SR": "الكابلات السعودية",
+    "2320.SR": "البابطين",
+    "2370.SR": "مسك",
+    "2270.SR": "سدافكو",
+    "4003.SR": "إكسترا",
+    "1810.SR": "سيرا",
+    "2070.SR": "الدوائية",
+    "4015.SR": "جمجوم فارما",
+    "4200.SR": "الدريس",
+    "4031.SR": "الخدمات الأرضية",
+    "4040.SR": "سابتكو",
+    "2080.SR": "الغاز",
+    "2083.SR": "مرافق",
+    "1213.SR": "نسيج",
+    "1214.SR": "شاكر",
+    "1302.SR": "بوان",
+    "2160.SR": "أميانتيت",
+    "4011.SR": "لازوردي",
+    "4161.SR": "بن داود",
+    "4164.SR": "النهدي",
+    "6002.SR": "هرفي",
+    "6012.SR": "ريدان",
+    "6050.SR": "الأسماك",
+    "7030.SR": "زين",
+    "2100.SR": "وفرة",
+    "2130.SR": "صدق",
+    "4230.SR": "البحر الأحمر",
+    "4061.SR": "أنعام",
+    "4240.SR": "سينومي ريتيل",
+    "1323.SR": "يو سي آي سي",
+    "1831.SR": "مهارة",
+    "4008.SR": "ساكو",
+    "4191.SR": "أبو معطي",
+    "6010.SR": "نادك",
+    "2283.SR": "المطاحن الأولى",
+    "2284.SR": "المطاحن الحديثة",
+    "4016.SR": "أفالون فارما",
+    "4017.SR": "فقيه الطبية",
+    "1832.SR": "صدر",
+    "1833.SR": "الموارد",
+    "1834.SR": "سماسكو",
+    "6001.SR": "حلواني إخوان",
+    "4162.SR": "المنجم للأغذية",
+    "4163.SR": "الدواء",
+    "4165.SR": "الماجد للعود",
+    "7200.SR": "المعمر لأنظمة المعلومات",
+    "7204.SR": "برزنتيشن",
+    "7211.SR": "عزم",
+    "4263.SR": "سال",
+    "2081.SR": "الخريف",
+    "4145.SR": "أو جي سي",
+    "2340.SR": "ارتيكس",
+    "2360.SR": "الفخارية",
 
-# نفس معاملات المؤشر
-ATR_LEN = 14; RSI_LEN = 14; RSI_MA = 9; RSI_OS = 35; RSI_OB = 65; RSI_LOOK = 5
-MB_BODY = 0.90; MB_ATR = 0.8; VOL_LEN = 20; VOL_MULT = 2.0
-FAKE_MAX = 10; MAX_TOUCHES = 3; TOUCH_ATR = 0.15; TRACK_MAX = 30
-FLIP_TOL = 0.3; FLIP_MAX = 30
-GAP_ATR = 0.1; GAP_KEEP = 3
-WICK = 0.6; NEAR_LOOK = 20; TREND_LEN = 50; DIV_MAX = 60
-PIV = {"30m": (3, 1.0), "1h": (3, 1.0), "4h": (4, 1.5), "1d": (5, 2.0)}   # (شموع القمة، أقل حركة ATR)
-TF_TXT = {"30m": "30m", "1h": "1H", "4h": "4H", "1d": "D"}
-TF_MIN = {"30m": 30, "1h": 60, "4h": 240, "1d": 1440}
+    # ========== السوق الأمريكي ==========
+    # Mega Cap
+    "AAPL": "أبل",
+    "NVDA": "إنفيديا",
+    "MSFT": "مايكروسوفت",
+    "GOOGL": "ألفابت",
+    "AMZN": "أمازون",
+    "AVGO": "برودكوم",
+    "META": "ميتا",
+    "TSLA": "تسلا",
+    "LLY": "إيلي ليلي",
+    "WMT": "وولمارت",
+    "MU": "ميكرون",
+    "AMD": "إيه إم دي",
+    "XOM": "إكسون موبيل",
+    "JNJ": "جونسون آند جونسون",
+    "COST": "كوستكو",
+    "CVX": "شيفرون",
+    "KO": "كوكا كولا",
+    "PLTR": "بالانتير",
+    "PG": "بروكتر آند غامبل",
+    "ORCL": "أوراكل",
+    "CSCO": "سيسكو",
+    "UNH": "يونايتد هيلث",
+    "MRK": "ميرك",
+    "HD": "هوم ديبو",
+    "CAT": "كاتربيلر",
 
-CANDLE_EV = [("bullRev", 1, "✅ شمعة ابتلاع إيجابية", False), ("bearRev", -1, "✅ شمعة ابتلاع سلبية", False),
-             ("rejBot", 1, "✅ رفض هبوط إيجابي عند القاع", False), ("rejTop", -1, "✅ رفض صعود سلبي عند القمة", False),
-             ("ms", 1, "✅ نجمة الصباح", True), ("es", -1, "✅ نجمة المساء", True),
-             ("sold", 1, "✅ ثلاثة جنود بيض", True), ("crow", -1, "✅ ثلاثة غربان سود", True),
-             ("inB", 1, "✅ اختراق شمعة داخلية للأعلى", True), ("inS", -1, "✅ كسر شمعة داخلية للأسفل", True),
-             ("pierce", 1, "✅ شمعة خارقة إيجابية", True), ("dark", -1, "✅ غطاء سحابي سلبي", True),
-             ("twBot", 1, "✅ ملقط قاع", True), ("twTop", -1, "✅ ملقط قمة", True),
-             ("djBot", 1, "✅ دوجي عند قاع", True), ("djTop", -1, "✅ دوجي عند قمة", True)]
+    # Large Cap
+    "NFLX": "نتفليكس",
+    "CRM": "سيلزفورس",
+    "ADBE": "أدوبي",
+    "PEP": "بيبسيكو",
+    "TMO": "ثيرمو فيشر",
+    "ACN": "أكسنتشر",
+    "LIN": "ليندي",
+    "DHR": "داناهر",
+    "ABT": "أبوت",
+    "TXN": "تكساس إنسترومنتس",
+    "QCOM": "كوالكوم",
+    "INTU": "إنتيويت",
+    "AMGN": "أمجين",
+    "ISRG": "إنتيوتيف سرجيكال",
+    "BKNG": "بوكينج",
+    "GE": "جنرال إلكتريك",
+    "UBER": "أوبر",
+    "NOW": "سيرفس ناو",
+    "PANW": "بالو ألتو",
+    "AMAT": "أبلايد ماتيريالز",
+    "LRCX": "لام ريسيرش",
+    "SBUX": "ستاربكس",
+    "MDT": "ميدترونيك",
+    "SYK": "سترايكير",
+    "BMY": "بريستول مايرز",
+
+    # Mid Cap
+    "CRWD": "كراودسترايك",
+    "SNOW": "سنوفليك",
+    "SMCI": "سوبر مايكرو",
+    "MDB": "مونجو دي بي",
+    "DDOG": "داتادوغ",
+    "NET": "كلاودفلير",
+    "ZS": "زي سكيلر",
+    "TEAM": "أتلاسيان",
+    "FTNT": "فورتينت",
+    "WDAY": "ووركداي",
+    "ANET": "أريستا نتوركس",
+    "ON": "أون سيميكونداكتور",
+    "MPWR": "مونوليثيك باور",
+    "ALGN": "ألاين تكنولوجي",
+    "DXCM": "ديكسكوم",
+    "IDXX": "آيدكس",
+    "VRSK": "فيريسك",
+    "CTAS": "سينتاس",
+    "FAST": "فاستينال",
+    "ODFL": "أولد دومينيون",
+    "ROST": "روس ستورز",
+    "DLTR": "دولار تري",
+    "TSCO": "تراكتور سابلاي",
+    "POOL": "بول كورب",
+    "ULTA": "ألتا بيوتي",
+
+    # Small Cap
+    "RKLB": "روكيت لاب",
+    "ASTS": "أست سبيس موبايل",
+    "IONQ": "أيون كيو",
+    "JOBY": "جوبي أفييشن",
+    "BKSY": "بلاك سكاي",
+    "MSTR": "ستراتيجي",
+    "UPST": "أبستارت",
+    "AFRM": "أفيرم",
+    "SOFI": "سوفي",
+    "HOOD": "روبن هود",
+    "COIN": "كوين بيس",
+    "RBLX": "روبلوكس",
+    "U": "يونيتي",
+    "PATH": "يو آي باث",
+    "AI": "سي ثري آي",
+    "APP": "أب لوفين",
+    "CELH": "سيلسيوس",
+    "DUOL": "دولينجو",
+    "TOST": "توست",
+    "BILL": "بيل هولدنغز",
+    "GTLB": "جيت لاب",
+    "S": "سينتينيل ون",
+    "ESTC": "إيلاستيك",
+    "CFLT": "كونفلونت",
+    "PCOR": "بروكور",
+}
+
+# ===== تيليجرام =====
+BOT_TOKEN = "9092598432:AAGARSJz4ye5PgDQVwwClyDa3jhS56Mp5_g"
+CHAT_ID = "7120527121"
+# REPLAY_RANGES = None   # بدون إعادة
+MAX_REPLAY = 3000      # أقصى عدد تنبيهات تُرسل في الإعادة
+SEND_CHARTS = True     # إرفاق شارت مع كل تنبيه
+CHART_BARS = 180       # عدد الشموع في الشارت
+CHART_TEXT = "ar_manual"     # لغة كتابة الشارت: "ar_manual" عربي | "en" إنجليزي
+VOL_MULT = 2               # شمعة الأحجام: حجم الشمعة ≥ هذا المضاعف × متوسط 20 شمعة (تظهر بالأزرق الداكن)
+MARU_BODY = 0.85             # الماربوزو: نسبة الجسم من مدى الشمعة (أخضر كامل للصاعد، أحمر كامل للهابط)
+
+# ===== المتابعة الحية =====
+LIVE = True
+LIVE_HOURS = 8
+CHECK_EVERY_SEC = 120
+LIVE_MAX_AGE_MIN = 75
+SEND_WATCH = False     # True = إضافة إشارات "ترقب" (لمس المستوى بالذيل قبل اكتمال النموذج)
+
+# ===== جودة التنبيهات (لتقليل العدد) =====
+MIN_SCORE = 7              # أقل درجة جودة (من 10) لإرسال التنبيه. ارفعها لتقليل العدد وخفضها لزيادته
+LEVEL_COOLDOWN_BARS = 3    # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (8 شموع × 30د = 4 ساعات)
+USE_VOLUME = True          # احتساب حجم التداول في درجة الجودة
+TF_PTS = {"1س": 2, "4س": 3, "يومي": 4, "أسبوعي": 5}   # وزن الفريم في الدرجة
+
+# ===== المنطق =====
+CHART_INTERVAL = "30m"           # فريم التأكيد (إغلاق الشمعة فوق/تحت المستوى): 15m / 30m / 1h. القمم والقيعان دائمًا من الفريمات الأعلى
+ZZ_MULT, ATR_LEN = 3.0, 14       # حساسية ZigZag وفترة ATR
+TOL_ATR = 0.8                    # مدى القرب من المستوى (× ATR) لشموع الرفض
+RR_TOL_ATR = 0.3                 # مدى لمس المستوى في تبادل الأدوار (× ATR)
+RR_HTF_BARS = 20                 # صلاحية المستوى المخترق لتبادل الأدوار (عدد شموع من فريمه)
+MAX_CONFIRM = 10                 # أقصى شموع لاكتمال الكسر الوهمي بعد شمعة الكسر
+COOLDOWN_BARS = 3                # لا نكرر نفس الرفض/تبادل الأدوار على نفس الفريم قبل هذا العدد من الشموع
+WATCH_WICK_ONLY = False          # الترقب فقط عند الكسر بالذيل
+
+PERIODS = {"5m": "60d", "15m": "60d", "30m": "60d", "1h": "730d"}
+SECS = {"5m": 300, "15m": 900, "30m": 1800, "1h": 3600}
+NAMES = {"5m": "5د", "15m": "15د", "30m": "30د", "1h": "1س"}
+HTF = [("1h", "1س", 3600), ("4h", "4س", 14400),
+       ("D", "يومي", 86400), ("W", "أسبوعي", 604800)]       # مصادر القمم والقيعان
+TF_RANK = {lab: k for k, (_, lab, _) in enumerate(HTF)}
 
 
-# ====================== البيانات ======================
-def _clean(df):
-    df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]]
-    df = df.dropna(subset=["open", "high", "low", "close"])
-    if df.index.tz is None:
-        df.index = df.index.tz_localize("UTC")
-    df.index = df.index.tz_convert(TZ)
-    return df[~df.index.duplicated()].sort_index()
-
-
-def fetch_symbol(code):
+# ===================== البيانات =====================
+def load(ticker, interval, period):
     import yfinance as yf
-    t = yf.Ticker(f"{code}.SR")
-    out = {}
-    for key, interval, period in (("30m", "30m", "59d"), ("1h", "60m", "200d"), ("1d", "1d", "3y")):
-        try:
-            d = t.history(period=period, interval=interval, auto_adjust=False)
-            out[key] = _clean(d) if d is not None and len(d) else None
-        except Exception as e:
-            print("fetch error", code, key, e)
-            out[key] = None
-        time.sleep(0.2)
-    return out
-
-
-def session_only(df):
-    return df[(df.index.hour >= 10) & (df.index.hour < 15)]
-
-
-def make_4h(h1):
-    d = session_only(h1)
-    if d.empty:
+    df = yf.download(ticker, interval=interval, period=period,
+                     auto_adjust=False, progress=False)
+    if df is None or df.empty:
         return None
-    grp = d.index.normalize() + pd.to_timedelta(((d.index.hour - 10) // 4) * 4 + 10, unit="h")
-    g = d.groupby(grp)
-    out = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
-                        "close": g["close"].last(), "volume": g["volume"].sum()})
-    out["end"] = [x + pd.Timedelta(hours=4 if x.hour == 10 else 1) for x in out.index]
-    return out
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = df.rename(columns=str.lower)
+    cols = [c for c in ("open", "high", "low", "close", "volume") if c in df.columns]
+    return df[cols].dropna(subset=["open", "high", "low", "close"])
 
 
-def add_end(df, tf):
+def to_tz(df, tz):
+    idx = pd.DatetimeIndex(df.index)
+    idx = idx.tz_localize(tz) if idx.tz is None else idx.tz_convert(tz)
     df = df.copy()
-    if tf == "1d":
-        df["end"] = df.index.normalize() + pd.Timedelta(hours=15, minutes=10)
-    else:
-        df["end"] = df.index + pd.Timedelta(minutes=TF_MIN[tf])
+    df.index = idx
+    df.index.name = "time"
     return df
 
 
-def drop_forming(df, now):
-    return df[df["end"] <= now - pd.Timedelta(minutes=DELAY_MIN)]
+def market(ticker):
+    """(المنطقة الزمنية، دقيقة بداية الجلسة)"""
+    return ("Asia/Riyadh", 10 * 60) if ticker.endswith(".SR") else ("America/New_York", 9 * 60 + 30)
 
 
-# ====================== المؤشرات ======================
+AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
+
+
+def resample_session(df, minutes, start_min):
+    """تجميع شموع حسب بداية الجلسة (يتجنب مشاكل تغيير التوقيت الصيفي)."""
+    idx = df.index
+    naive = idx.tz_localize(None)
+    mins = naive.hour * 60 + naive.minute - start_min
+    bucket = np.floor_divide(np.asarray(mins), minutes)
+    start = naive.normalize() + pd.to_timedelta(start_min + bucket * minutes, unit="m")
+    g = df.groupby(np.asarray(start)).agg(AGG)
+    g.index = pd.DatetimeIndex(g.index).tz_localize(idx.tz)
+    g.index.name = "time"
+    return g
+
+
+def weekly_from_daily(d, anchor):
+    w = d.resample(anchor, closed="right", label="right").agg(AGG).dropna()
+    w.index = w.index - pd.Timedelta(days=4)
+    return w
+
+
+# ===================== المؤشرات =====================
 def rma(s, n):
-    return s.ewm(alpha=1 / n, adjust=False).mean()
+    return s.ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
 
 
-def ema(s, n):
-    return s.ewm(span=n, adjust=False).mean()
+def atr_series(df, n):
+    pc = df["close"].shift(1)
+    tr = pd.concat([df["high"] - df["low"], (df["high"] - pc).abs(),
+                    (df["low"] - pc).abs()], axis=1).max(axis=1)
+    return rma(tr, n)
 
 
-def calc(df):
-    df = df.copy()
-    c, h, l = df["close"], df["high"], df["low"]
-    pc = c.shift(1)
-    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
-    df["atr"] = rma(tr, ATR_LEN)
-    d = c.diff()
-    rs = rma(d.clip(lower=0), RSI_LEN) / rma((-d).clip(lower=0), RSI_LEN)
-    df["rsi"] = 100 - 100 / (1 + rs)
-    df["rsima"] = df["rsi"].rolling(RSI_MA).mean()
-    m = ema(c, 12) - ema(c, 26)
-    df["macd"] = m
-    df["macds"] = ema(m, 9)
-    vb = df["volume"].rolling(VOL_LEN).mean()
-    vd = df["volume"].rolling(VOL_LEN).std(ddof=0) * VOL_MULT
-    df["volbasis"] = vb
-    df["volspike"] = df["volume"] > (vb + vd)
-    df["ema"] = ema(c, TREND_LEN)
-    return df
-
-
-def trend_array(df, tf, d4):
-    if tf in ("4h", "1d") or d4 is None or d4.empty:
-        return (df["close"] > df["ema"]).fillna(False).values
-    a = pd.DataFrame({"avail": d4["end"].values, "bull": (d4["close"] > d4["ema"]).values}).sort_values("avail")
-    q = pd.DataFrame({"t": df["end"].values})
-    m = pd.merge_asof(q, a, left_on="t", right_on="avail", direction="backward")
-    return m["bull"].fillna(False).astype(bool).values
-
-
-def prev_levels(idx, daily, tf):
-    """قمة/قاع أمس والأسبوع الماضي لكل شمعة (بدون نظرة للمستقبل)."""
-    n = len(idx)
-    nan = np.full(n, np.nan)
-    if daily is None or daily.empty:
-        return nan, nan, nan, nan
-    dd = daily.index.normalize().tz_localize(None).values
-    dh, dl = daily["high"].values, daily["low"].values
-    bidx = idx.normalize().tz_localize(None)
-    # أمس
-    if tf != "1d":
-        pos = np.searchsorted(dd, bidx.values, side="left") - 1
-        ok = pos >= 0
-        pdH = np.where(ok, dh[pos.clip(0)], np.nan)
-        pdL = np.where(ok, dl[pos.clip(0)], np.nan)
-    else:
-        pdH, pdL = nan, nan
-    # الأسبوع الماضي (أسبوع ينتهي الجمعة)
-    dix = daily.index.normalize().tz_localize(None)
-    wk = dix + pd.to_timedelta((4 - dix.weekday) % 7, unit="D")
-    wdf = pd.DataFrame({"wk": wk, "h": dh, "l": dl}).groupby("wk").agg(h=("h", "max"), l=("l", "min")).sort_index()
-    wkeys = wdf.index.values
-    bwk = bidx + pd.to_timedelta((4 - bidx.weekday) % 7, unit="D")
-    pos = np.searchsorted(wkeys, bwk.values, side="left") - 1
-    ok = pos >= 0
-    pwH = np.where(ok, wdf["h"].values[pos.clip(0)], np.nan)
-    pwL = np.where(ok, wdf["l"].values[pos.clip(0)], np.nan)
-    return pdH, pdL, pwH, pwL
-
-
-def candle_flags(df):
-    o, h, l, c, A = df["open"], df["high"], df["low"], df["close"], df["atr"]
-    body = (c - o).abs()
-    rng = h - l
-    upW = h - df[["open", "close"]].max(axis=1)
-    loW = df[["open", "close"]].min(axis=1) - l
-    bu, be = c > o, c < o
-    S = lambda x, k=1: x.shift(k)
-    B = lambda x, k=1: x.shift(k, fill_value=False)
-    nh = h >= h.rolling(NEAR_LOOK).max().shift(1)
-    nl = l <= l.rolling(NEAR_LOOK).min().shift(1)
-    f = {}
-    f["bullRev"] = bu & B(be) & (o <= S(c)) & (c >= S(o)) & (body > S(body))
-    f["bearRev"] = be & B(bu) & (o >= S(c)) & (c <= S(o)) & (body > S(body))
-    hammer = (rng > 0) & (loW / rng >= WICK) & (body / rng <= 0.35)
-    star = (rng > 0) & (upW / rng >= WICK) & (body / rng <= 0.35)
-    f["rejBot"] = hammer & nl
-    f["rejTop"] = star & nh
-    f["ms"] = B(be, 2) & (S(body, 2) > A * 0.5) & (S(body) < S(body, 2) * 0.4) & bu & (c > (S(o, 2) + S(c, 2)) / 2)
-    f["es"] = B(bu, 2) & (S(body, 2) > A * 0.5) & (S(body) < S(body, 2) * 0.4) & be & (c < (S(o, 2) + S(c, 2)) / 2)
-    f["sold"] = (bu & B(bu) & B(bu, 2) & (c > S(c)) & (S(c) > S(c, 2)) & (o > S(o)) & (S(o) > S(o, 2))
-                 & (body > A * .4) & (S(body) > A * .4) & (S(body, 2) > A * .4))
-    f["crow"] = (be & B(be) & B(be, 2) & (c < S(c)) & (S(c) < S(c, 2)) & (o < S(o)) & (S(o) < S(o, 2))
-                 & (body > A * .4) & (S(body) > A * .4) & (S(body, 2) > A * .4))
-    f["inB"] = (S(h) < S(h, 2)) & (S(l) > S(l, 2)) & (c > S(h, 2))
-    f["inS"] = (S(h) < S(h, 2)) & (S(l) > S(l, 2)) & (c < S(l, 2))
-    f["pierce"] = B(be) & (S(body) > A * .4) & bu & (o < S(l)) & (c > (S(o) + S(c)) / 2) & (c < S(o))
-    f["dark"] = B(bu) & (S(body) > A * .4) & be & (o > S(h)) & (c < (S(o) + S(c)) / 2) & (c > S(o))
-    f["twTop"] = B(bu) & be & ((h - S(h)).abs() <= A * .05) & nh
-    f["twBot"] = B(be) & bu & ((l - S(l)).abs() <= A * .05) & nl
-    dj = (rng >= A * .5) & (rng > 0) & (body / rng <= 0.1)
-    f["djTop"] = dj & nh
-    f["djBot"] = dj & nl
-    return {k: v.fillna(False).values.astype(bool) for k, v in f.items()}
-
-
-# ====================== المنطق الرئيسي ======================
-def new_swing(price, idx, rsiv, macdv):
-    return dict(price=price, idx=idx, rsiV=rsiv, macdV=macdv, brkC=False, brkBar=0, fkOn=False, fkUsed=False,
-                fkBar=0, fkExt=np.nan, fkRsiX=np.nan, fkMacdX=np.nan, touches=0, tArm=False, dead=False)
-
-
-def prune(arr):
-    while len(arr) > TRACK_MAX:
-        k = next((j for j, s in enumerate(arr) if s["dead"]), 0)
-        arr.pop(k)
-
-
-def lvl(p):
-    return f" @{p:.2f}"
-
-
-def div_tag(r, m):
-    return " + دايفرجنس RSI و MACD" if r and m else " + دايفرجنس RSI" if r else " + دايفرجنس MACD" if m else ""
-
-
-def dvt(r, m):
-    return " (RSI + MACD)" if r and m else " (RSI)" if r else " (MACD)"
-
-
-def analyze(df, tf, trend, lv, scan_last=SCAN_LAST):
-    """يرجع {رقم الشمعة: [نصوص الأحداث]} لآخر scan_last شموع."""
+# ===================== القمم والقيعان (بالذيول) =====================
+def swings(df, mult=ZZ_MULT, atr_len=ATR_LEN, cap=60):
+    """ZigZag بالذيول. يرجع: أقرب قمة/قاع غير مكسور (aH,aL) وآخر قمة مخترقة/قاع مكسور (fS,fR)."""
+    h, l, c = df["high"].values, df["low"].values, df["close"].values
+    atr = atr_series(df, atr_len).values
+    hs, hx, ls, lx = [], [], [], []
+    direction, ext, fSup, fRes = 0, np.nan, np.nan, np.nan
     n = len(df)
-    if n < 60:
-        return {}
-    L = R = PIV[tf][0]
-    minSwing = PIV[tf][1]
-    o, h, l, c, v = (df[k].values for k in ("open", "high", "low", "close", "volume"))
-    atr, rsi, rsim = df["atr"].values, df["rsi"].values, df["rsima"].values
-    macd, macds, volb, vsp = df["macd"].values, df["macds"].values, df["volbasis"].values, df["volspike"].values
-    pdH, pdL, pwH, pwL = lv
-    cf = candle_flags(df)
-    dates = df.index.normalize()
-    lo = n - scan_last
-    raw = {}
+    out = np.full((n, 4), np.nan)
+    for i in range(n):
+        if np.isnan(ext):
+            ext = h[i]
+        thr = atr[i] * mult
+        bHi = bLo = np.nan
+        for k in range(len(hs)):
+            if not hx[k] and c[i] > hs[k]:        # الاختراق بالإغلاق
+                hx[k] = True
+                bHi = hs[k] if np.isnan(bHi) else max(bHi, hs[k])
+        for k in range(len(ls)):
+            if not lx[k] and c[i] < ls[k]:
+                lx[k] = True
+                bLo = ls[k] if np.isnan(bLo) else min(bLo, ls[k])
+        if not np.isnan(bHi):
+            fSup = bHi
+        if not np.isnan(bLo):
+            fRes = bLo
+        if direction <= 0:
+            if h[i] >= ext:
+                ext = h[i]
+            elif l[i] <= ext - thr:
+                hs.append(ext); hx.append(False)
+                if len(hs) > cap:
+                    hs.pop(0); hx.pop(0)
+                direction, ext = 1, l[i]
+        else:
+            if l[i] <= ext:
+                ext = l[i]
+            elif h[i] >= ext + thr:
+                ls.append(ext); lx.append(False)
+                if len(ls) > cap:
+                    ls.pop(0); lx.pop(0)
+                direction, ext = -1, h[i]
+        aH = min((p for p, b in zip(hs, hx) if not b), default=np.nan)
+        aL = max((p for p, b in zip(ls, lx) if not b), default=np.nan)
+        out[i] = (aH, aL, fSup, fRes)
+    return pd.DataFrame(out, index=df.index, columns=["aH", "aL", "fS", "fR"])
 
-    def add(i, d, text):
-        if i >= lo:
-            raw.setdefault(i, []).append((d, text))
 
-    highs, lows = [], []
-    lastType, lastPiv = 0, np.nan
-    flipUp = dict(on=False, lvl=np.nan, bar=0)
-    flipDn = dict(on=False, lvl=np.nan, bar=0)
-    gaps = []
-    dvH = dvL = None
+# ===================== الأحداث =====================
+def ev(i, kind, tf, level):
+    return {"i": int(i), "kind": kind, "tf": tf, "level": float(level)}
 
-    def step(arr, sg, i, a):
-        best = fake = ret = None
-        fk_r = fk_m = False
-        tol = a * TOUCH_ATR
-        for s in arr:
-            if s["dead"]:
-                continue
-            P = s["price"]
-            if not s["brkC"] and (c[i] - P) * sg > 0:
-                s.update(brkC=True, brkBar=i, touches=0, tArm=True)
-                if best is None or (P - best["price"]) * sg > 0:
-                    best = s
-            just = False
-            wick = h[i] if sg > 0 else l[i]
-            if not s["fkOn"] and not s["fkUsed"] and (wick - P) * sg > 0:
-                s.update(fkOn=True, fkBar=i, fkExt=(l[i] if sg > 0 else h[i]), fkRsiX=rsi[i], fkMacdX=macd[i])
-                just = True
-            elif s["fkOn"]:
-                f = max if sg > 0 else min
-                s["fkRsiX"] = f(s["fkRsiX"], rsi[i])
-                s["fkMacdX"] = f(s["fkMacdX"], macd[i])
-            if s["fkOn"] and not just:
-                if (s["fkExt"] - c[i]) * sg > 0:
-                    r = (s["rsiV"] - s["fkRsiX"]) * sg > 0
-                    m = (s["macdV"] - s["fkMacdX"]) * sg > 0
-                    if fake is None or (P - fake["price"]) * sg > 0:
-                        fake, fk_r, fk_m = s, r, m
-                    s.update(fkOn=False, fkUsed=False, brkC=False, tArm=True)
-                elif i - s["fkBar"] >= FAKE_MAX:
-                    s.update(fkOn=False, fkUsed=True)
-            if s["brkC"] and not s["fkOn"] and i > s["brkBar"] and (P - c[i]) * sg > 0:
-                s.update(brkC=False, fkUsed=False, touches=0, tArm=True)
-            near = h[i] if sg > 0 else l[i]
-            far = l[i] if sg > 0 else h[i]
-            tch = ((P - far) * sg >= -tol) if s["brkC"] else ((near - P) * sg >= -tol)
-            after = (not s["brkC"]) or i > s["brkBar"]
-            if tch and after:
-                if s["tArm"]:
-                    s["touches"] += 1
-                    s["tArm"] = False
-                    if s["touches"] > MAX_TOUCHES:
-                        s["dead"] = True
-                    elif s["brkC"]:
-                        ret = (P, s["touches"])
-            elif not tch:
-                s["tArm"] = True
-        return best, fake, fk_r, fk_m, ret
 
-    for i in range(30, n):
-        a = atr[i]
-        if np.isnan(a):
-            continue
-        # ---------- القمم والقيعان ----------
-        p = i - R
-        isPH = isPL = False
-        if p - L >= 0:
-            isPH = h[p] > h[p - L:p].max() and h[p] > h[p + 1:i + 1].max()
-            isPL = l[p] < l[p - L:p].min() and l[p] < l[p + 1:i + 1].min()
-        if isPH and isPL:
-            isPH = isPL = False
-        if isPH:
-            ph = h[p]
-            ok = rep = False
-            if lastType == 1:
-                if ph > lastPiv:
-                    ok = rep = True
-            elif lastType == -1:
-                ok = (ph - lastPiv) >= a * minSwing
-            else:
-                ok = True
-            if ok:
-                if rep and highs and not highs[-1]["brkC"]:
-                    highs.pop()
-                highs.append(new_swing(ph, p, rsi[p], macd[p]))
-                prune(highs)
-                lastType, lastPiv = 1, ph
-            # دايفرجنس مستقل
-            if dvH is not None and p - dvH[3] <= DIV_MAX:
-                rDn, mDn = rsi[p] < dvH[1], macd[p] < dvH[2]
-                rUp, mUp = rsi[p] > dvH[1], macd[p] > dvH[2]
-                if ph > dvH[0] and (rDn or mDn):
-                    add(i, -1, "✅ دايفرجنس سلبي عادي (انعكاس)" + dvt(rDn, mDn))
-                elif ph < dvH[0] and (rUp or mUp):
-                    add(i, -1, "✅ دايفرجنس سلبي مخفي (استمرار هابط)" + dvt(rUp, mUp))
-            dvH = (ph, rsi[p], macd[p], p)
-        if isPL:
-            pl = l[p]
-            ok = rep = False
-            if lastType == -1:
-                if pl < lastPiv:
-                    ok = rep = True
-            elif lastType == 1:
-                ok = (lastPiv - pl) >= a * minSwing
-            else:
-                ok = True
-            if ok:
-                if rep and lows and not lows[-1]["brkC"]:
-                    lows.pop()
-                lows.append(new_swing(pl, p, rsi[p], macd[p]))
-                prune(lows)
-                lastType, lastPiv = -1, pl
-            if dvL is not None and p - dvL[3] <= DIV_MAX:
-                rUp, mUp = rsi[p] > dvL[1], macd[p] > dvL[2]
-                rDn, mDn = rsi[p] < dvL[1], macd[p] < dvL[2]
-                if pl < dvL[0] and (rUp or mUp):
-                    add(i, 1, "✅ دايفرجنس إيجابي عادي (انعكاس)" + dvt(rUp, mUp))
-                elif pl > dvL[0] and (rDn or mDn):
-                    add(i, 1, "✅ دايفرجنس إيجابي مخفي (استمرار صاعد)" + dvt(rDn, mDn))
-            dvL = (pl, rsi[p], macd[p], p)
-
-        # ---------- اختراق / كسر / وهمي / إعادة اختبار ----------
-        bestH, fkBear, fbR, fbM, retH = step(highs, 1, i, a)
-        bestL, fkBull, flR, flM, retL = step(lows, -1, i, a)
-        if bestH:
-            add(i, 1, "✅ اختراق قمة بإغلاق (تصير دعم)" + lvl(bestH["price"]))
-        if bestL:
-            add(i, -1, "✅ كسر قاع بإغلاق (يصير مقاومة)" + lvl(bestL["price"]))
-        if retH:
-            add(i, 1, "✅ إعادة اختبار قمة مخترقة (دعم)" + lvl(retH[0]) + f" (لمسة {retH[1]}/{MAX_TOUCHES})")
-        if retL:
-            add(i, -1, "✅ إعادة اختبار قاع مكسور (مقاومة)" + lvl(retL[0]) + f" (لمسة {retL[1]}/{MAX_TOUCHES})")
-        if fkBear:
-            add(i, -1, "✅ الاختراق الوهمي السلبي" + lvl(fkBear["price"]) + div_tag(fbR, fbM))
-        if fkBull:
-            add(i, 1, "✅ الكسر الوهمي الإيجابي" + lvl(fkBull["price"]) + div_tag(flR, flM))
-
-        # ---------- تبادل الأدوار ----------
-        fu = flipUp["on"] and i > flipUp["bar"] and l[i] <= flipUp["lvl"] + a * FLIP_TOL and c[i] > flipUp["lvl"]
-        fd = flipDn["on"] and i > flipDn["bar"] and h[i] >= flipDn["lvl"] - a * FLIP_TOL and c[i] < flipDn["lvl"]
-        if fu or (flipUp["on"] and (i - flipUp["bar"] > FLIP_MAX or c[i] < flipUp["lvl"] - a)):
-            flipUp["on"] = False
-        if fd or (flipDn["on"] and (i - flipDn["bar"] > FLIP_MAX or c[i] > flipDn["lvl"] + a)):
-            flipDn["on"] = False
-        if fkBear and flipUp["on"] and fkBear["price"] == flipUp["lvl"]:
-            flipUp["on"] = False
-        if fkBull and flipDn["on"] and fkBull["price"] == flipDn["lvl"]:
-            flipDn["on"] = False
-        if bestH:
-            flipUp.update(on=True, lvl=bestH["price"], bar=i)
-        if bestL:
-            flipDn.update(on=True, lvl=bestL["price"], bar=i)
-        if fu:
-            add(i, 1, "✅ تبادل الأدوار الإيجابي")
-        if fd:
-            add(i, -1, "✅ تبادل الأدوار السلبي")
-
-        # ---------- الفجوات ----------
-        gClosedUp = gClosedDn = gRetUp = gRetDn = gNewUp = gNewDn = False
-        for g in gaps[:]:
-            if g["up"]:
-                if l[i] <= g["bot"]:
-                    gClosedUp = True
-                    gaps.remove(g)
-                elif not g["tested"] and l[i] <= g["top"]:
-                    g["tested"] = True
-                    gRetUp = True
-            else:
-                if h[i] >= g["top"]:
-                    gClosedDn = True
-                    gaps.remove(g)
-                elif not g["tested"] and h[i] >= g["bot"]:
-                    g["tested"] = True
-                    gRetDn = True
-        dayOpen = (tf == "1d") or (not GAP_DAY_OPEN_ONLY) or dates[i] != dates[i - 1]
-        gmin = a * GAP_ATR
-        if dayOpen and o[i] > c[i - 1] and l[i] > c[i - 1] and (o[i] - c[i - 1]) >= gmin:
-            gNewUp = True
-            gaps.append(dict(up=True, top=o[i], bot=c[i - 1], tested=l[i] < o[i]))
-            ups = [g for g in gaps if g["up"]]
-            while len(ups) > GAP_KEEP:
-                gaps.remove(ups.pop(0))
-        if dayOpen and o[i] < c[i - 1] and h[i] < c[i - 1] and (c[i - 1] - o[i]) >= gmin:
-            gNewDn = True
-            gaps.append(dict(up=False, top=c[i - 1], bot=o[i], tested=h[i] > o[i]))
-            dns = [g for g in gaps if not g["up"]]
-            while len(dns) > GAP_KEEP:
-                gaps.remove(dns.pop(0))
-        if gNewUp: add(i, 1, "✅ فجوة سعرية صاعدة جديدة")
-        if gNewDn: add(i, -1, "✅ فجوة سعرية هابطة جديدة")
-        if gRetUp: add(i, 1, "✅ إعادة اختبار الفجوة الإيجابية")
-        if gRetDn: add(i, -1, "✅ إعادة اختبار الفجوة السلبية")
-        if gClosedUp: add(i, -1, "✅ إغلاق الفجوة الصاعدة")
-        if gClosedDn: add(i, 1, "✅ إغلاق الفجوة الهابطة")
-
-        if i < lo:
-            continue
-        # ---------- أحداث لا تحتاج حالة (فقط لآخر الشموع) ----------
-        rg, bd = h[i] - l[i], abs(c[i] - o[i])
-        bull, bear = c[i] > o[i], c[i] < o[i]
-        if rg > 0 and bd / rg >= MB_BODY and rg >= a * MB_ATR:
-            add(i, 1 if bull else -1, "✅ ماربوزو إيجابي" if bull else "✅ ماربوزو سلبي")
-        if vsp[i] and (bull or bear):
-            add(i, 1 if bull else -1, "✅ شمعة حجم عالي إيجابية" if bull else "✅ شمعة حجم عالي سلبية")
-        if i >= RSI_LOOK and not np.isnan(rsim[i - 1]):
-            xUp = rsi[i] > rsim[i] and rsi[i - 1] <= rsim[i - 1]
-            xDn = rsi[i] < rsim[i] and rsi[i - 1] >= rsim[i - 1]
-            if xUp and rsi[i - RSI_LOOK + 1:i + 1].min() <= RSI_OS:
-                add(i, 1, "✅ انعكاس RSI إيجابي")
-            if xDn and rsi[i - RSI_LOOK + 1:i + 1].max() >= RSI_OB:
-                add(i, -1, "✅ انعكاس RSI سلبي")
-        for key, d, text, extra in CANDLE_EV:
-            if extra and not EXTRA_PATTERNS:
-                continue
-            if cf[key][i]:
-                add(i, d, text)
-        for lv_, name in ((pdH[i], "أمس"), (pwH[i], "الأسبوع الماضي")):
-            if not np.isnan(lv_) and h[i] > lv_ and o[i] <= lv_ and c[i] < lv_:
-                add(i, -1, f"✅ سحب سيولة فوق قمة {name}" + lvl(lv_))
-        for lv_, name in ((pdL[i], "أمس"), (pwL[i], "الأسبوع الماضي")):
-            if not np.isnan(lv_) and l[i] < lv_ and o[i] >= lv_ and c[i] > lv_:
-                add(i, 1, f"✅ سحب سيولة تحت قاع {name}" + lvl(lv_))
-
-    # ---------- الدرجة ⭐ وفلتر الاتجاه ----------
-    out = {}
-    for i, items in raw.items():
-        rg, bd = h[i] - l[i], abs(c[i] - o[i])
-        volOk = (not np.isnan(volb[i])) and v[i] > volb[i]
-        body_ok = rg > 0 and bd / rg >= 0.5
-        sBull = int(trend[i]) + int(volOk) + int(rsi[i] > 50) + int(c[i] > o[i] and body_ok) + int(macd[i] > macds[i])
-        sBear = int(not trend[i]) + int(volOk) + int(rsi[i] < 50) + int(c[i] < o[i] and body_ok) + int(macd[i] < macds[i])
-        texts = []
-        for d, t in items:
-            sc = sBull if d > 0 else sBear
-            aligned = (d > 0 and trend[i]) or (d < 0 and not trend[i])
-            if sc < MIN_SCORE:
-                continue
-            if TREND_FILTER == "only" and not aligned:
-                continue
-            tag = f" ⭐{sc}/5"
-            if TREND_FILTER == "mark" and not aligned:
-                tag += " ⚠عكس الاتجاه"
-            texts.append(t + tag)
-        if texts:
-            out[i] = texts
+def htf_break_events(df, lv, name):
+    c, pc = df["close"], df["close"].shift(1)
+    bu = lv["aH"].notna() & (c > lv["aH"]) & (pc <= lv["aH"])
+    bd = lv["aL"].notna() & (c < lv["aL"]) & (pc >= lv["aL"])
+    out = [ev(i, "اختراق قمة", name, lv["aH"].values[i]) for i in np.flatnonzero(bu.values)]
+    out += [ev(i, "كسر قاع", name, lv["aL"].values[i]) for i in np.flatnonzero(bd.values)]
     return out
 
 
-# ====================== التشغيل ======================
-def load_state():
-    if os.path.exists(STATE_FILE):
+def fake_events(df, lv, name, rsi_ok):
+    """ترقب (لمس المستوى بالذيل أو الإغلاق) ثم اكتمال النموذج بإغلاق خلف شمعة الكسر."""
+    h, l, c = df["high"].values, df["low"].values, df["close"].values
+    aH, aL = lv["aH"].values, lv["aL"].values
+    hp = np.r_[np.nan, h[:-1]]
+    lp = np.r_[np.nan, l[:-1]]
+    newH = ~np.isnan(aH) & (h > aH) & (hp <= aH)
+    newL = ~np.isnan(aL) & (l < aL) & (lp >= aL)
+    if WATCH_WICK_ONLY:
+        newH &= (c <= aH)
+        newL &= (c >= aL)
+    out, pendBull, pendBear = [], None, None   # (high, low, bar, level)
+    for i in range(len(df)):
+        if pendBull is not None and i > pendBull[2]:
+            if i - pendBull[2] > MAX_CONFIRM:
+                pendBull = None
+            elif c[i] > pendBull[0]:
+                if rsi_ok[i]:
+                    out.append(ev(i, "كسر وهمي صاعد مكتمل", name, pendBull[3]))
+                pendBull = None
+            elif c[i] < pendBull[1]:
+                pendBull = None
+        if pendBear is not None and i > pendBear[2]:
+            if i - pendBear[2] > MAX_CONFIRM:
+                pendBear = None
+            elif c[i] < pendBear[1]:
+                out.append(ev(i, "كسر وهمي هابط مكتمل", name, pendBear[3]))
+                pendBear = None
+            elif c[i] > pendBear[0]:
+                pendBear = None
+        if newH[i]:
+            pendBear = (h[i], l[i], i, aH[i])
+            out.append(ev(i, "ترقب كسر وهمي هابط", name, aH[i]))
+        if newL[i]:
+            pendBull = (h[i], l[i], i, aL[i])
+            out.append(ev(i, "ترقب كسر وهمي صاعد", name, aL[i]))
+    return out
+
+
+def role_events(df, lv, name, atr, rsi_ok):
+    """تبادل الأدوار: إعادة اختبار قمة مخترقة (صارت دعم) أو قاع مكسور (صار مقاومة)."""
+    o, h, l, c = (df[x].values for x in ("open", "high", "low", "close"))
+    pc = np.r_[np.nan, c[:-1]]
+    fS, fR = lv["fS"].values, lv["fR"].values
+    tol = atr * RR_TOL_ATR
+    bull = ~np.isnan(fS) & (l <= fS + tol) & (c > o) & (c > fS) & (pc > fS) & rsi_ok
+    bear = ~np.isnan(fR) & (h >= fR - tol) & (c < o) & (c < fR) & (pc < fR)
+    out = [ev(i, "تبادل أدوار صاعد (دعم)", name, fS[i]) for i in np.flatnonzero(bull)]
+    out += [ev(i, "تبادل أدوار هابط (مقاومة)", name, fR[i]) for i in np.flatnonzero(bear)]
+    return out
+
+
+def rejection_events(df, levels, rsi_ok):
+    o, h, l, c = (df[x] for x in ("open", "high", "low", "close"))
+    body = (c - o).abs()
+    upw = h - np.maximum(o, c)
+    low_w = np.minimum(o, c) - l
+    bull_base = (low_w > body * 1.5) & (low_w > upw * 1.8) & (c > (h + l) / 2)
+    bear_base = (upw > body * 1.5) & (upw > low_w * 1.8) & (c < (h + l) / 2)
+    tol = atr_series(df, ATR_LEN) * TOL_ATR
+    out = []
+    for name, lv in levels:
+        sAL = lv["aL"].notna() & ((l - lv["aL"]).abs() <= tol) & (c > lv["aL"])
+        sFS = lv["fS"].notna() & ((l - lv["fS"]).abs() <= tol) & (c > lv["fS"])
+        rAH = lv["aH"].notna() & ((h - lv["aH"]).abs() <= tol) & (c < lv["aH"])
+        rFR = lv["fR"].notna() & ((h - lv["fR"]).abs() <= tol) & (c < lv["fR"])
+        for i in np.flatnonzero((bull_base & (sAL | sFS)).values):
+            if not rsi_ok[i]:
+                continue
+            if sFS.values[i]:
+                out.append(ev(i, "رفض صاعد عند دعم (قمة مخترقة)", name, lv["fS"].values[i]))
+            else:
+                out.append(ev(i, "رفض صاعد عند قاع", name, lv["aL"].values[i]))
+        for i in np.flatnonzero((bear_base & (rAH | rFR)).values):
+            if rFR.values[i]:
+                out.append(ev(i, "رفض هابط عند مقاومة (قاع مكسور)", name, lv["fR"].values[i]))
+            else:
+                out.append(ev(i, "رفض هابط عند قمة", name, lv["aH"].values[i]))
+    return out
+
+
+def tidy(events):
+    """إزالة التكرار: رفض عند مستوى معكوس إذا وُجد تبادل أدوار بنفس الشمعة والفريم + فترة تهدئة."""
+    role_bull = {(e["i"], e["tf"]) for e in events if e["kind"].startswith("تبادل أدوار صاعد")}
+    role_bear = {(e["i"], e["tf"]) for e in events if e["kind"].startswith("تبادل أدوار هابط")}
+    out, last = [], {}
+    for e in sorted(events, key=lambda x: x["i"]):
+        k = e["kind"]
+        if k == "رفض صاعد عند دعم (قمة مخترقة)" and (e["i"], e["tf"]) in role_bull:
+            continue
+        if k == "رفض هابط عند مقاومة (قاع مكسور)" and (e["i"], e["tf"]) in role_bear:
+            continue
+        if k.startswith(("رفض", "تبادل")):
+            key = (k, e["tf"])
+            if e["i"] - last.get(key, -999) <= COOLDOWN_BARS:
+                continue
+            last[key] = e["i"]
+        out.append(e)
+    # لا نكرر تنبيه على نفس المستوى والفاصل والنوع خلال فترة التهدئة
+    res, last2 = [], {}
+    for e in out:
+        grp = ("break" if e["kind"] in ("اختراق قمة", "كسر قاع")
+               else "fake" if "وهمي" in e["kind"] else "respect")
+        key = (e["tf"], round(e["level"], 2), grp)
+        if e["i"] - last2.get(key, -999) <= LEVEL_COOLDOWN_BARS:
+            continue
+        last2[key] = e["i"]
+        res.append(e)
+    return res
+
+
+# ===================== التشغيل على سهم =====================
+def marubozu_flags(o, h, l, c):
+    """ماربوزو: جسم كبير وذيول صغيرة جدًا."""
+    body = np.abs(c - o)
+    rng = h - l
+    upper = h - np.maximum(o, c)
+    lower = np.minimum(o, c) - l
+    base = (body > rng * MARU_BODY) & (upper < body * 0.2) & (lower < body * 0.2)
+    return base & (c > o), base & (c < o)
+
+
+def build_levels(df, ticker, loader, tz, sess_start):
+    chart_sec = SECS[CHART_INTERVAL]
+    src_h, daily, levels = None, None, []
+    for rule, label, secs in HTF:
+        if secs < chart_sec:
+            continue
+        if rule in ("1h", "4h"):
+            if src_h is None:
+                hh = loader(ticker, "1h", "730d")
+                src_h = to_tz(hh, tz) if hh is not None else (df if chart_sec <= 3600 else None)
+            if src_h is None:
+                continue
+            hdf = resample_session(src_h, 60 if rule == "1h" else 240, sess_start)
+        else:
+            if daily is None:
+                d = loader(ticker, "1d", "5y")
+                daily = to_tz(d, tz) if d is not None else None
+            if daily is None:
+                continue
+            hdf = daily if rule == "D" else weekly_from_daily(
+                daily, "W-THU" if ticker.endswith(".SR") else "W-FRI")
+        lv = swings(hdf).shift(1)                          # آخر شمعة مغلقة فقط (بدون إعادة رسم)
+        lv = lv.reindex(df.index, method="ffill")
+        # صلاحية المستويات المعكوسة (قمة مخترقة/قاع مكسور) بعد الكسر
+        window = pd.Timedelta(seconds=secs * RR_HTF_BARS)
+        for col in ("fS", "fR"):
+            s = lv[col]
+            chg = s.notna() & (s != s.shift(1))
+            t_chg = pd.Series(df.index, index=df.index).where(chg).ffill()
+            age = pd.Series(df.index, index=df.index) - t_chg
+            lv[col] = s.where(age <= window)
+        levels.append((label, secs, lv))
+    return levels
+
+
+def run_symbol(ticker, name, loader=load):
+    tz, sess_start = market(ticker)
+    raw = loader(ticker, CHART_INTERVAL, PERIODS[CHART_INTERVAL])
+    if raw is None or len(raw) < 100:
+        print(f"⚠️ لا توجد بيانات كافية لـ {ticker}")
+        return None, None
+    df = to_tz(raw, tz)
+    step = pd.Timedelta(seconds=SECS[CHART_INTERVAL])
+    df = df[df.index + step <= pd.Timestamp.now(tz="UTC")].copy()      # بدون الشمعة المفتوحة
+    rsi_ok = np.ones(len(df), dtype=bool)      # بدون فلتر RSI
+    atr_s = atr_series(df, ATR_LEN)
+    atr = atr_s.values
+    # أعمدة قياس جودة الشمعة (للدرجة)
+    rng_ = (df["high"] - df["low"]).replace(0, np.nan)
+    df["_up"] = df["close"] >= df["low"] + 0.7 * rng_
+    df["_dn"] = df["close"] <= df["low"] + 0.3 * rng_
+    df["_body"] = (df["close"] - df["open"]).abs() / rng_
+    if USE_VOLUME and "volume" in df.columns:
+        df["_vr"] = df["volume"] / df["volume"].rolling(20).mean().replace(0, np.nan)
+    else:
+        df["_vr"] = np.nan
+    df["_atr"] = atr_s
+    mb, mr = marubozu_flags(df["open"].values, df["high"].values, df["low"].values, df["close"].values)
+    df["_mb"], df["_mr"] = mb, mr
+
+    levels = build_levels(df, ticker, loader, tz, sess_start)
+    events = []
+    for label, secs, lv in levels:
+        events += htf_break_events(df, lv, label)
+        events += fake_events(df, lv, label, rsi_ok)
+        events += role_events(df, lv, label, atr, rsi_ok)
+    events += rejection_events(df, [(lab, lv) for lab, _, lv in levels], rsi_ok)
+    return df, tidy(events)
+
+
+# ===================== التنبيهات =====================
+def score_event(df, e):
+    i, kind = e["i"], e["kind"]
+    bullish = ("صاعد" in kind) or kind.startswith("اختراق")
+    pts = TF_PTS.get(e["tf"], 1)                                   # وزن الفريم
+    pts += 1 if (df["_up"].values[i] if bullish else df["_dn"].values[i]) else 0   # إغلاق قوي بقرب القمة/القاع
+    b = df["_body"].values[i]
+    pts += 1 if (not np.isnan(b) and b >= 0.5) else 0              # جسم الشمعة كبير
+    vr = df["_vr"].values[i]
+    if not np.isnan(vr):
+        pts += 2 if vr >= 2.5 else 1 if vr >= 1.5 else 0           # حجم تداول مرتفع
+    if kind in ("اختراق قمة", "كسر قاع"):
+        a = df["_atr"].values[i]
+        if not np.isnan(a) and abs(df["close"].values[i] - e["level"]) >= 0.25 * a:
+            pts += 1                                               # اختراق حاسم وليس بالكاد
+    if "مكتمل" in kind:
+        pts += 1                                                   # نموذج مكتمل
+    return pts
+
+
+def build_alerts(df, name, ticker, events):
+    step = pd.Timedelta(seconds=SECS[CHART_INTERVAL])
+    rows = {}
+    for e in events:
+        if not SEND_WATCH and e["kind"].startswith("ترقب"):
+            continue
+        rows.setdefault(e["i"], []).append(e)
+    out = []
+    for i, evs in sorted(rows.items()):
+        evs = sorted(evs, key=lambda e: (TF_RANK.get(e["tf"], 9), e["kind"]))
+        score = max(score_event(df, e) for e in evs) + min(2, len({e["tf"] for e in evs}) - 1)   # + تعدد الفريمات
+        score = int(min(10, score))
+        t = (df.index[i] + step).tz_convert("Asia/Riyadh")      # وقت إغلاق الشمعة بتوقيت السعودية
+        out.append({"السهم": name, "الرمز": ticker,
+                    "السعر": round(float(df["close"].values[i]), 2),
+                    "الوقت (السعودية)": t.strftime("%H:%M"),
+                    "التاريخ": t.strftime("%Y-%m-%d"),
+                    "_vr": float(df["_vr"].values[i]), "_maru": int(df["_mb"].values[i]) - int(df["_mr"].values[i]),
+                    "_score": score, "_t": t, "_i": i, "_dl": df.index[i].strftime("%Y-%m-%d"),
+                    "_events": [(e["kind"], e["tf"], e["level"]) for e in evs]})
+    return pd.DataFrame(out)
+
+
+def format_alert(r):
+    lines = [f'{r["السهم"]} ({r["الرمز"]})',
+             f'📅 التاريخ: {r["التاريخ"]}',
+             f'🕒 الوقت: {r["الوقت (السعودية)"]} (توقيت السعودية)',
+             f'💰 السعر: {r["السعر"]}   |   ⏱ إغلاق شمعة {NAMES[CHART_INTERVAL]}',
+             f'⭐ الجودة: {r["_score"]}/10']
+    if not np.isnan(r["_vr"]) and r["_vr"] >= VOL_MULT:
+        lines.append(f'📊 شمعة أحجام عالية (×{r["_vr"]:.1f} من المتوسط)')
+    if r["_maru"] != 0:
+        lines.append('🕯 شمعة ماربوزو ' + ('صاعدة' if r["_maru"] > 0 else 'هابطة'))
+    lines.append('🔔 الحدث:')
+    for kind, tf, lvl in r["_events"]:
+        lines.append(f'• {kind} | الفاصل: {tf} | المستوى: {lvl:.2f}')
+    return "\n".join(lines)
+
+
+# ===================== الشارت =====================
+import re
+
+_AR_RUN = re.compile(r"([\u0600-\u06FF\u0750-\u077F]+)")
+_MIRROR = str.maketrans("()[]{}", ")(][}{")
+
+KIND_EN = {
+    "اختراق قمة": "High Break", "كسر قاع": "Low Break",
+    "ترقب كسر وهمي صاعد": "Bull Fakeout Watch", "ترقب كسر وهمي هابط": "Bear Fakeout Watch",
+    "كسر وهمي صاعد مكتمل": "Bull Fakeout Confirmed", "كسر وهمي هابط مكتمل": "Bear Fakeout Confirmed",
+    "تبادل أدوار صاعد (دعم)": "Role Reversal (Support)", "تبادل أدوار هابط (مقاومة)": "Role Reversal (Resistance)",
+    "رفض صاعد عند دعم (قمة مخترقة)": "Bull Rejection @ Flipped Support",
+    "رفض صاعد عند قاع": "Bull Rejection @ Low",
+    "رفض هابط عند مقاومة (قاع مكسور)": "Bear Rejection @ Flipped Resistance",
+    "رفض هابط عند قمة": "Bear Rejection @ High",
+}
+TF_EN = {"1س": "1H", "4س": "4H", "يومي": "Daily", "أسبوعي": "Weekly"}
+
+_reshaper = None
+_reshaper_failed = False
+
+
+def _shape(x):
+    """تشبيك حروف العربي. إذا المكتبة غير مثبتة يثبتها تلقائيًا."""
+    global _reshaper, _reshaper_failed
+    if _reshaper is None and not _reshaper_failed:
         try:
-            with open(STATE_FILE, encoding="utf-8") as f:
-                return json.load(f), False
-        except Exception:
-            pass
-    return {"sent": {}}, True
+            try:
+                import arabic_reshaper
+            except ImportError:
+                import subprocess, sys
+                subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "arabic-reshaper"])
+                import arabic_reshaper
+            _reshaper = arabic_reshaper
+        except Exception as ex:
+            _reshaper_failed = True
+            print("⚠️ تعذر تحميل arabic-reshaper، الحروف ستظهر متقطعة:", ex)
+    return _reshaper.reshape(x) if _reshaper is not None else x
 
 
-def save_state(st, now):
-    cut = (now - pd.Timedelta(days=10)).isoformat()
-    st["sent"] = {k: t for k, t in st["sent"].items() if t >= cut}
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=0)
+def _ar_manual(s):
+    """ترتيب بصري يدوي للعربي (من اليمين لليسار) لمحركات رسم لا تدعم العربي."""
+    words = []
+    for w in s.split(" "):
+        if _AR_RUN.search(w):
+            vis = []
+            for p in _AR_RUN.split(w):
+                if not p:
+                    continue
+                vis.append(_shape(p)[::-1] if _AR_RUN.fullmatch(p) else p.translate(_MIRROR))
+            words.append("".join(vis[::-1]))
+        else:
+            words.append(w)
+    return " ".join(words[::-1])
+
+
+def ar(s):
+    return s if CHART_TEXT == "ar_native" else _ar_manual(s)
+
+
+def chart_label(kind, tf, lvl):
+    if CHART_TEXT == "en":
+        return f"{KIND_EN.get(kind, kind)} | {TF_EN.get(tf, tf)} | {lvl:.2f}"
+    return ar(f"{kind} | {tf} | {lvl:.2f}")
+
+
+def chart_title(name, ticker, t_alert):
+    ts = t_alert.strftime("%Y-%m-%d %H:%M")
+    if CHART_TEXT == "en":
+        return f"{ticker} | {CHART_INTERVAL} candle | {ts} (KSA time)"
+    return ar(f"{name} ({ticker}) | شمعة {NAMES[CHART_INTERVAL]} | {ts} (توقيت السعودية)")
+
+
+def make_chart(df, i, events, name, ticker, t_alert):
+    from matplotlib.figure import Figure
+    lo = max(0, i - CHART_BARS + 1)
+    w = df.iloc[lo:i + 1]
+    n = len(w)
+    x = np.arange(n)
+    o, h, l, c = (w[k].values for k in ("open", "high", "low", "close"))
+    mb, mr = marubozu_flags(o, h, l, c)
+    vr = w["_vr"].values if "_vr" in w.columns else np.full(n, np.nan)
+    hv = np.nan_to_num(vr, nan=0.0) >= VOL_MULT
+    face, edge = [], []
+    for k_ in range(n):
+        if mb[k_]:
+            face.append("#16a34a"); edge.append("#16a34a")        # ماربوزو صاعد: أخضر كامل
+        elif mr[k_]:
+            face.append("#dc2626"); edge.append("#dc2626")        # ماربوزو هابط: أحمر كامل
+        elif hv[k_]:
+            face.append("#00008B"); edge.append("#00008B")        # شمعة أحجام: أزرق داكن
+        elif c[k_] >= o[k_]:
+            face.append("#ffffff"); edge.append("#000000")        # شمعة صاعدة: أبيض
+        else:
+            face.append("#000000"); edge.append("#000000")        # شمعة هابطة: أسود
+
+    fig = Figure(figsize=(10, 6.2), dpi=110)
+    ax = fig.add_subplot(111)
+    ax.vlines(x, l, h, colors=edge, linewidth=1.1, zorder=2)
+    ax.bar(x, np.maximum(np.abs(c - o), (h.max() - l.min()) * 0.002), bottom=np.minimum(o, c),
+           width=0.65, color=face, edgecolor=edge, linewidth=0.9, zorder=3)
+    ax.axvspan(n - 1.5, n - 0.5, color="#ffd54f", alpha=0.35, zorder=1)
+
+    seen, k = set(), 0
+    levels_used = []
+    for kind, tf, lvl in events:
+        key = (round(lvl, 4), tf)
+        if key in seen or k >= 5:
+            continue
+        seen.add(key)
+        bullish = ("صاعد" in kind) or kind.startswith("اختراق")
+        color = "#0b6e3a" if bullish else "#b3261e"
+        ax.axhline(lvl, color=color, linestyle="--", linewidth=1.6, zorder=4)
+        side_right = (k % 2 == 0)
+        ax.annotate(chart_label(kind, tf, lvl), xy=(n - 1 if side_right else 0, lvl),
+                    xytext=(-4 if side_right else 4, 4), textcoords="offset points",
+                    ha="right" if side_right else "left", va="bottom", fontsize=10, color=color,
+                    bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=color, alpha=0.9), zorder=6)
+        levels_used.append(lvl)
+        k += 1
+
+    ymin = min([l.min()] + levels_used)
+    ymax = max([h.max()] + levels_used)
+    pad = (ymax - ymin) * 0.08 or ymax * 0.01
+    ax.set_ylim(ymin - pad, ymax + pad)
+    ax.set_xlim(-1, n + 1)
+
+    idx_r = w.index.tz_convert("Asia/Riyadh")
+    ticks = list(range(0, n, max(1, n // 7)))
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([idx_r[j].strftime("%m/%d\n%H:%M") for j in ticks], fontsize=9)
+    ax.yaxis.tick_right()
+    ax.grid(True, color="#e6e6e6", linewidth=0.7, zorder=0)
+    ax.set_title(chart_title(name, ticker, t_alert), fontsize=12)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    return buf.getvalue()
+
+
+# ===================== تيليجرام =====================
+def _tg(method, data, files=None):
+    import requests, time
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    for _ in range(3):
+        try:
+            r = requests.post(url, data=data, files=files, timeout=40)
+        except Exception as ex:
+            print("⚠️ خطأ اتصال بتيليجرام:", ex)
+            time.sleep(3)
+            continue
+        if r.ok:
+            return True
+        if r.status_code == 429:
+            time.sleep(r.json().get("parameters", {}).get("retry_after", 5) + 1)
+            continue
+        print("⚠️ تيليجرام رفض الطلب:", r.status_code, r.text[:200])
+        return False
+    return False
 
 
 def send_telegram(text):
-    if os.environ.get("DRY"):
-        print("---- [DRY] ----\n" + text)
-        return
-    import requests
-    tok, chat = os.environ.get("TG_TOKEN"), os.environ.get("TG_CHAT")
-    if not tok or not chat:
-        print("TG_TOKEN / TG_CHAT غير موجودين")
-        return
-    r = requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
-                      data={"chat_id": chat, "text": text, "disable_web_page_preview": True}, timeout=30)
-    if r.status_code != 200:
-        print("telegram error", r.status_code, r.text[:200])
+    return _tg("sendMessage", {"chat_id": CHAT_ID, "text": text[:4000]})
 
 
-def send_chunked(lines):
-    buf = ""
-    for ln in lines:
-        if len(buf) + len(ln) + 1 > 3500:
-            send_telegram(buf)
-            buf = ""
-        buf += ln + "\n"
-    if buf.strip():
-        send_telegram(buf)
+def send_photo(png, caption):
+    return _tg("sendPhoto", {"chat_id": CHAT_ID, "caption": caption[:1000]},
+               files={"photo": ("chart.png", png, "image/png")})
+
+
+def send_alert(r, dfs):
+    text = format_alert(r)
+    if SEND_CHARTS:
+        try:
+            png = make_chart(dfs[r["الرمز"]], r["_i"], r["_events"], r["السهم"], r["الرمز"], r["_t"])
+            if len(text) <= 1000:
+                if send_photo(png, text):
+                    return True
+            elif send_photo(png, f'{r["السهم"]} ({r["الرمز"]}) | {r["التاريخ"]} {r["الوقت (السعودية)"]}'):
+                return send_telegram(text)
+        except Exception as ex:
+            print("⚠️ تعذر رسم الشارت:", ex)
+    return send_telegram(text)
+
+
+# ===================== تحميل مع كاش للبيانات الأطول =====================
+_cache = {}
+
+
+def cached_load(ticker, interval, period):
+    import time
+    if interval in ("1d", "1h") and period in ("5y", "730d"):
+        hit = _cache.get((ticker, interval))
+        if hit and time.time() - hit[0] < 1800:
+            return hit[1]
+        d = load(ticker, interval, period)
+        _cache[(ticker, interval)] = (time.time(), d)
+        return d
+    return load(ticker, interval, period)
+
+
+def scan_all():
+    frames, dfs = [], {}
+    for tkr, nm in SYMBOLS.items():
+        try:
+            df, events = run_symbol(tkr, nm, loader=cached_load)
+            if df is None:
+                continue
+            a = build_alerts(df, nm, tkr, events)
+            dfs[tkr] = df
+            if not a.empty:
+                frames.append(a)
+        except Exception as ex:
+            print(f"⚠️ خطأ في {tkr}: {ex}")
+    if not frames:
+        return pd.DataFrame(), dfs
+    return pd.concat(frames, ignore_index=True).sort_values("_t").reset_index(drop=True), dfs
+
+
+def in_replay(r):
+    if not REPLAY_RANGES:
+        return False
+    lo, hi = REPLAY_RANGES["SA" if r["الرمز"].endswith(".SR") else "US"]
+    return lo <= r["_dl"] <= hi
+
+
+def summary_text(sel):
+    kinds = pd.Series([k for evs in sel["_events"] for k, _, _ in evs]).value_counts()
+    stocks = sel["السهم"].value_counts()
+    return ("📊 ملخص الإعادة\nحسب النوع:\n" + "\n".join(f"• {k}: {v}" for k, v in kinds.items())
+            + "\n\nحسب السهم:\n" + "\n".join(f"• {k}: {v}" for k, v in stocks.items()))
 
 
 def main():
-    now = pd.Timestamp.now(tz=TZ)
-    st, first = load_state()
-    lines, new_keys = [], {}
-    for code in SYMBOLS:
-        data = fetch_symbol(code)
-        daily = data.get("1d")
-        if daily is None or len(daily) < 60:
-            print("لا توجد بيانات يومية كافية:", code)
-            continue
-        h1 = data.get("1h")
-        h1s = session_only(h1) if h1 is not None else None
-        d4_all = make_4h(h1) if h1 is not None else None
-        d4c = calc(drop_forming(d4_all, now)) if d4_all is not None and len(d4_all) > 60 else None
-        frames = {}
-        if data.get("30m") is not None:
-            frames["30m"] = add_end(session_only(data["30m"]), "30m")
-        if h1s is not None and len(h1s):
-            frames["1h"] = add_end(h1s, "1h")
-        if d4_all is not None:
-            frames["4h"] = d4_all
-        frames["1d"] = add_end(daily, "1d")
-        for tf in TFS:
-            df = frames.get(tf)
-            if df is None:
+    import time
+    ok = send_telegram(f"✅ بدأ اختبار المؤشر على {len(SYMBOLS)} أسهم | إشارات على شمعة {NAMES[CHART_INTERVAL]} | "
+                       f"قمم وقيعان: 1س/4س/يومي/أسبوعي | التأكيد بإغلاق شمعة {NAMES[CHART_INTERVAL]} | "
+                       f"الحساسية {ZZ_MULT} | أقل جودة {MIN_SCORE}/10")
+    if not ok:
+        print("❌ فشل الإرسال لتيليجرام. تأكد من التوكن ورقم المحادثة، وأنك ضغطت Start في البوت.")
+        return
+    alerts, dfs = scan_all()
+    sent = set()
+    if alerts.empty:
+        print("لا توجد تنبيهات في البيانات الحالية.")
+    else:
+        print("توزيع درجات الجودة (كل التنبيهات قبل الفلترة):")
+        print(alerts["_score"].value_counts().sort_index().to_string())
+        print(f"المقبول (الدرجة ≥ {MIN_SCORE}): {(alerts['_score'] >= MIN_SCORE).sum()} من {len(alerts)}")
+        if REPLAY_RANGES:
+            good = alerts[alerts["_score"] >= MIN_SCORE]
+            sel = good[good.apply(in_replay, axis=1)].tail(MAX_REPLAY) if len(good) else good
+            print(f"إعادة {len(sel)} تنبيه...")
+            send_telegram(f"🧪 إعادة التنبيهات: السعودي {REPLAY_RANGES['SA'][0]} → {REPLAY_RANGES['SA'][1]} | "
+                          f"الأمريكي {REPLAY_RANGES['US'][0]} → {REPLAY_RANGES['US'][1]} ({len(sel)} تنبيه)")
+            for _, r in sel.iterrows():
+                send_alert(r, dfs)
+                time.sleep(1.5)
+            if len(sel):
+                txt = summary_text(sel)
+                print(txt)
+                send_telegram(txt)
+        sent.update(alerts["الرمز"] + "|" + alerts["_t"].astype(str))
+
+    if not LIVE:
+        print("انتهت الإعادة.")
+        return
+    print(f"🔴 المتابعة الحية تعمل لمدة {LIVE_HOURS} ساعات. أوقفها بزر ■ في كولاب.")
+    end = time.time() + LIVE_HOURS * 3600
+    try:
+        while time.time() < end:
+            time.sleep(CHECK_EVERY_SEC)
+            alerts, dfs = scan_all()
+            if alerts.empty:
                 continue
-            df = drop_forming(df, now)
-            if len(df) < 80:
-                continue
-            df = calc(df)
-            trend = trend_array(df, tf, d4c)
-            lv = prev_levels(df.index, daily, tf)
-            try:
-                res = analyze(df, tf, trend, lv)
-            except Exception as e:
-                print("analyze error", code, tf, repr(e))
-                continue
-            for i, texts in res.items():
-                ts = df.index[i]
-                fresh = []
-                for t in texts:
-                    key = f"{code}|{tf}|{ts.isoformat()}|{t}"
-                    if key not in st["sent"]:
-                        fresh.append(t)
-                        new_keys[key] = now.isoformat()
-                if fresh and not first:
-                    lines.append(f"{PREFIX} | {code} {TF_TXT[tf]} | " + " • ".join(fresh) +
-                                 f" | 🕒 {df['end'].iloc[i]:%H:%M %d/%m}")
-        print("تم:", code)
-    st["sent"].update(new_keys)
-    if first:
-        send_telegram("✅ المراقب اشتغل. من الحين تجيك الإشارات المؤكدة على الأسهم اللي حددتها.")
-    elif lines:
-        send_chunked(lines)
-    save_state(st, now)
+            now = pd.Timestamp.now(tz="UTC")
+            for _, r in alerts.iterrows():
+                k = f'{r["الرمز"]}|{r["_t"]}'
+                if k in sent:
+                    continue
+                sent.add(k)
+                if r["_score"] < MIN_SCORE:
+                    continue
+                if (now - r["_t"]).total_seconds() / 60 <= LIVE_MAX_AGE_MIN:
+                    send_alert(r, dfs)
+                    print("📨", r["السهم"], [e[:2] for e in r["_events"]], r["الوقت (السعودية)"])
+                    time.sleep(1.5)
+    except KeyboardInterrupt:
+        print("تم الإيقاف.")
 
 
-if __name__ == "__main__":
-    main()
+main()
