@@ -1,0 +1,747 @@
+import io
+import numpy as np
+import pandas as pd
+
+# ===================== الإعدادات =====================
+SYMBOLS = {
+    "2370.SR": "مسك", "2380.SR": "بترو رابغ", "1111.SR": "مجموعة تداول", "2100.SR": "وفرة", "2300.SR": "صناعة الورق",
+    "2381.SR": "الحفر العربية", "6050.SR": "الأسماك", "6012.SR": "ريدان", "1213.SR": "نسيج", "2180.SR": "فيبكو",
+    "2222.SR": "أرامكو","1120.SR": "الراجحي","7010.SR": "الاتصالات السعودية", "2120.SR": "متطورة", "2090.SR": "جبسكو",
+    "1830.SR": "لجام", "2381.SR": "أديس", "2030.SR": "المصافي",
+    "4030.SR": "البحري", "2130.SR": "صدق", "4240.SR": "سينومي ريتيل",
+    "2040.SR": "الخزف السعودي", "4230.SR": "البحر الأحمر", "4061.SR": "أنعام",
+    "RKLB": "روكيت لاب", "RKLB": "روكيت لاب", 
+    "SMCI": "سوبر مايكرو",
+    "MSTR": "ستراتيجي",
+    "BKSY": "بلاك سكاي", "AAPL": "أبل",
+"NVDA": "إنفيديا",
+"MSFT": "مايكروسوفت",
+"GOOGL": "ألفابت",
+"AMZN": "أمازون", "TSLA": "تسلا",
+"AMD": "إيه إم دي",
+"AVGO": "برودكوم",
+"META": "ميتا",
+"LLY": "إيلي ليلي", "SMCI": "سوبر مايكرو",
+"MSTR": "ستراتيجي",
+"PLTR": "بالانتير",
+"CRWD": "كراودسترايك",
+"SNOW": "سنوفليك", "RKLB": "روكيت لاب",
+"BKSY": "بلاك سكاي",
+"ASTS": "أست سبيس موبايل",
+"IONQ": "أيون كيو",
+"JOBY": "جوبي أفييشن",
+}
+
+# ===== تيليجرام =====
+BOT_TOKEN = "9092598432:AAGARSJz4ye5PgDQVwwClyDa3jhS56Mp5_g"
+CHAT_ID = "7120527121"
+# REPLAY_RANGES = None   # بدون إعادة
+MAX_REPLAY = 1000      # أقصى عدد تنبيهات تُرسل في الإعادة
+SEND_CHARTS = True     # إرفاق شارت مع كل تنبيه
+CHART_BARS = 250       # عدد الشموع في الشارت
+CHART_TEXT = "ar_manual"     # لغة كتابة الشارت: "en" إنجليزي | "ar_native" | "ar_manual" (عربي)
+RUN_CHART_TEXT_TEST = False   # True = أرسل 3 صور اختبار للكتابة ثم توقف. بعد ما تتأكد اجعله False
+
+# ===== المتابعة الحية =====
+LIVE = True
+LIVE_HOURS = 8
+CHECK_EVERY_SEC = 120
+LIVE_MAX_AGE_MIN = 45
+SEND_WATCH = False     # True = إضافة إشارات "ترقب" (لمس المستوى بالذيل قبل اكتمال النموذج)
+
+# ===== جودة التنبيهات (لتقليل العدد) =====
+MIN_SCORE = 7             # أقل درجة جودة (من 10) لإرسال التنبيه. ارفعها لتقليل العدد وخفضها لزيادته
+LEVEL_COOLDOWN_BARS = 12   # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (12 شمعة = 3 ساعات)
+USE_VOLUME = True          # احتساب حجم التداول في درجة الجودة
+TF_PTS = {"30د": 1, "1س": 2, "4س": 3, "يومي": 4, "أسبوعي": 5}   # وزن الفريم في الدرجة
+
+# ===== المنطق =====
+CHART_INTERVAL = "30m"           # فريم الإشارات: 5m / 15m / 30m / 1h (القمم والقيعان دائمًا من الفريمات الأعلى)
+ZZ_MULT, ATR_LEN = 3.0, 14       # حساسية ZigZag وفترة ATR
+TOL_ATR = 0.8                    # مدى القرب من المستوى (× ATR) لشموع الرفض
+RR_TOL_ATR = 0.3                 # مدى لمس المستوى في تبادل الأدوار (× ATR)
+RR_HTF_BARS = 20                 # صلاحية المستوى المخترق لتبادل الأدوار (عدد شموع من فريمه)
+MAX_CONFIRM = 15                 # أقصى شموع لاكتمال الكسر الوهمي بعد شمعة الكسر
+COOLDOWN_BARS = 4                # لا نكرر نفس الرفض/تبادل الأدوار على نفس الفريم قبل هذا العدد من الشموع
+WATCH_WICK_ONLY = False          # الترقب فقط عند الكسر بالذيل
+USE_RSI, RSI_LEN, RSI_MIN = True, 14, 42
+
+PERIODS = {"5m": "60d", "15m": "60d", "30m": "60d", "1h": "730d"}
+SECS = {"5m": 300, "15m": 900, "30m": 1800, "1h": 3600}
+NAMES = {"5m": "5د", "15m": "15د", "30m": "30د", "1h": "1س"}
+HTF = [("30min", "30د", 1800), ("1h", "1س", 3600), ("4h", "4س", 14400),
+       ("D", "يومي", 86400), ("W", "أسبوعي", 604800)]
+TF_RANK = {lab: k for k, (_, lab, _) in enumerate(HTF)}
+
+
+# ===================== البيانات =====================
+def load(ticker, interval, period):
+    import yfinance as yf
+    df = yf.download(ticker, interval=interval, period=period,
+                     auto_adjust=False, progress=False)
+    if df is None or df.empty:
+        return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = df.rename(columns=str.lower)
+    cols = [c for c in ("open", "high", "low", "close", "volume") if c in df.columns]
+    return df[cols].dropna(subset=["open", "high", "low", "close"])
+
+
+def to_tz(df, tz):
+    idx = pd.DatetimeIndex(df.index)
+    idx = idx.tz_localize(tz) if idx.tz is None else idx.tz_convert(tz)
+    df = df.copy()
+    df.index = idx
+    df.index.name = "time"
+    return df
+
+
+def market(ticker):
+    """(المنطقة الزمنية، دقيقة بداية الجلسة)"""
+    return ("Asia/Riyadh", 10 * 60) if ticker.endswith(".SR") else ("America/New_York", 9 * 60 + 30)
+
+
+AGG = {"open": "first", "high": "max", "low": "min", "close": "last"}
+
+
+def resample_session(df, minutes, start_min):
+    """تجميع شموع حسب بداية الجلسة (يتجنب مشاكل تغيير التوقيت الصيفي)."""
+    idx = df.index
+    naive = idx.tz_localize(None)
+    mins = naive.hour * 60 + naive.minute - start_min
+    bucket = np.floor_divide(np.asarray(mins), minutes)
+    start = naive.normalize() + pd.to_timedelta(start_min + bucket * minutes, unit="m")
+    g = df.groupby(np.asarray(start)).agg(AGG)
+    g.index = pd.DatetimeIndex(g.index).tz_localize(idx.tz)
+    g.index.name = "time"
+    return g
+
+
+def weekly_from_daily(d, anchor):
+    w = d.resample(anchor, closed="right", label="right").agg(AGG).dropna()
+    w.index = w.index - pd.Timedelta(days=4)
+    return w
+
+
+# ===================== المؤشرات =====================
+def rma(s, n):
+    return s.ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+
+
+def atr_series(df, n):
+    pc = df["close"].shift(1)
+    tr = pd.concat([df["high"] - df["low"], (df["high"] - pc).abs(),
+                    (df["low"] - pc).abs()], axis=1).max(axis=1)
+    return rma(tr, n)
+
+
+def rsi_series(c, n):
+    d = c.diff()
+    up, dn = d.clip(lower=0), -d.clip(upper=0)
+    return 100 - 100 / (1 + rma(up, n) / rma(dn, n))
+
+
+# ===================== القمم والقيعان (بالذيول) =====================
+def swings(df, mult=ZZ_MULT, atr_len=ATR_LEN, cap=60):
+    """ZigZag بالذيول. يرجع: أقرب قمة/قاع غير مكسور (aH,aL) وآخر قمة مخترقة/قاع مكسور (fS,fR)."""
+    h, l, c = df["high"].values, df["low"].values, df["close"].values
+    atr = atr_series(df, atr_len).values
+    hs, hx, ls, lx = [], [], [], []
+    direction, ext, fSup, fRes = 0, np.nan, np.nan, np.nan
+    n = len(df)
+    out = np.full((n, 4), np.nan)
+    for i in range(n):
+        if np.isnan(ext):
+            ext = h[i]
+        thr = atr[i] * mult
+        bHi = bLo = np.nan
+        for k in range(len(hs)):
+            if not hx[k] and c[i] > hs[k]:        # الاختراق بالإغلاق
+                hx[k] = True
+                bHi = hs[k] if np.isnan(bHi) else max(bHi, hs[k])
+        for k in range(len(ls)):
+            if not lx[k] and c[i] < ls[k]:
+                lx[k] = True
+                bLo = ls[k] if np.isnan(bLo) else min(bLo, ls[k])
+        if not np.isnan(bHi):
+            fSup = bHi
+        if not np.isnan(bLo):
+            fRes = bLo
+        if direction <= 0:
+            if h[i] >= ext:
+                ext = h[i]
+            elif l[i] <= ext - thr:
+                hs.append(ext); hx.append(False)
+                if len(hs) > cap:
+                    hs.pop(0); hx.pop(0)
+                direction, ext = 1, l[i]
+        else:
+            if l[i] <= ext:
+                ext = l[i]
+            elif h[i] >= ext + thr:
+                ls.append(ext); lx.append(False)
+                if len(ls) > cap:
+                    ls.pop(0); lx.pop(0)
+                direction, ext = -1, h[i]
+        aH = min((p for p, b in zip(hs, hx) if not b), default=np.nan)
+        aL = max((p for p, b in zip(ls, lx) if not b), default=np.nan)
+        out[i] = (aH, aL, fSup, fRes)
+    return pd.DataFrame(out, index=df.index, columns=["aH", "aL", "fS", "fR"])
+
+
+# ===================== الأحداث =====================
+def ev(i, kind, tf, level):
+    return {"i": int(i), "kind": kind, "tf": tf, "level": float(level)}
+
+
+def htf_break_events(df, lv, name):
+    c, pc = df["close"], df["close"].shift(1)
+    bu = lv["aH"].notna() & (c > lv["aH"]) & (pc <= lv["aH"])
+    bd = lv["aL"].notna() & (c < lv["aL"]) & (pc >= lv["aL"])
+    out = [ev(i, "اختراق قمة", name, lv["aH"].values[i]) for i in np.flatnonzero(bu.values)]
+    out += [ev(i, "كسر قاع", name, lv["aL"].values[i]) for i in np.flatnonzero(bd.values)]
+    return out
+
+
+def fake_events(df, lv, name, rsi_ok):
+    """ترقب (لمس المستوى بالذيل أو الإغلاق) ثم اكتمال النموذج بإغلاق خلف شمعة الكسر."""
+    h, l, c = df["high"].values, df["low"].values, df["close"].values
+    aH, aL = lv["aH"].values, lv["aL"].values
+    hp = np.r_[np.nan, h[:-1]]
+    lp = np.r_[np.nan, l[:-1]]
+    newH = ~np.isnan(aH) & (h > aH) & (hp <= aH)
+    newL = ~np.isnan(aL) & (l < aL) & (lp >= aL)
+    if WATCH_WICK_ONLY:
+        newH &= (c <= aH)
+        newL &= (c >= aL)
+    out, pendBull, pendBear = [], None, None   # (high, low, bar, level)
+    for i in range(len(df)):
+        if pendBull is not None and i > pendBull[2]:
+            if i - pendBull[2] > MAX_CONFIRM:
+                pendBull = None
+            elif c[i] > pendBull[0]:
+                if rsi_ok[i]:
+                    out.append(ev(i, "كسر وهمي صاعد مكتمل", name, pendBull[3]))
+                pendBull = None
+            elif c[i] < pendBull[1]:
+                pendBull = None
+        if pendBear is not None and i > pendBear[2]:
+            if i - pendBear[2] > MAX_CONFIRM:
+                pendBear = None
+            elif c[i] < pendBear[1]:
+                out.append(ev(i, "كسر وهمي هابط مكتمل", name, pendBear[3]))
+                pendBear = None
+            elif c[i] > pendBear[0]:
+                pendBear = None
+        if newH[i]:
+            pendBear = (h[i], l[i], i, aH[i])
+            out.append(ev(i, "ترقب كسر وهمي هابط", name, aH[i]))
+        if newL[i]:
+            pendBull = (h[i], l[i], i, aL[i])
+            out.append(ev(i, "ترقب كسر وهمي صاعد", name, aL[i]))
+    return out
+
+
+def role_events(df, lv, name, atr, rsi_ok):
+    """تبادل الأدوار: إعادة اختبار قمة مخترقة (صارت دعم) أو قاع مكسور (صار مقاومة)."""
+    o, h, l, c = (df[x].values for x in ("open", "high", "low", "close"))
+    pc = np.r_[np.nan, c[:-1]]
+    fS, fR = lv["fS"].values, lv["fR"].values
+    tol = atr * RR_TOL_ATR
+    bull = ~np.isnan(fS) & (l <= fS + tol) & (c > o) & (c > fS) & (pc > fS) & rsi_ok
+    bear = ~np.isnan(fR) & (h >= fR - tol) & (c < o) & (c < fR) & (pc < fR)
+    out = [ev(i, "تبادل أدوار صاعد (دعم)", name, fS[i]) for i in np.flatnonzero(bull)]
+    out += [ev(i, "تبادل أدوار هابط (مقاومة)", name, fR[i]) for i in np.flatnonzero(bear)]
+    return out
+
+
+def rejection_events(df, levels, rsi_ok):
+    o, h, l, c = (df[x] for x in ("open", "high", "low", "close"))
+    body = (c - o).abs()
+    upw = h - np.maximum(o, c)
+    low_w = np.minimum(o, c) - l
+    bull_base = (low_w > body * 1.5) & (low_w > upw * 1.8) & (c > (h + l) / 2)
+    bear_base = (upw > body * 1.5) & (upw > low_w * 1.8) & (c < (h + l) / 2)
+    tol = atr_series(df, ATR_LEN) * TOL_ATR
+    out = []
+    for name, lv in levels:
+        sAL = lv["aL"].notna() & ((l - lv["aL"]).abs() <= tol) & (c > lv["aL"])
+        sFS = lv["fS"].notna() & ((l - lv["fS"]).abs() <= tol) & (c > lv["fS"])
+        rAH = lv["aH"].notna() & ((h - lv["aH"]).abs() <= tol) & (c < lv["aH"])
+        rFR = lv["fR"].notna() & ((h - lv["fR"]).abs() <= tol) & (c < lv["fR"])
+        for i in np.flatnonzero((bull_base & (sAL | sFS)).values):
+            if not rsi_ok[i]:
+                continue
+            if sFS.values[i]:
+                out.append(ev(i, "رفض صاعد عند دعم (قمة مخترقة)", name, lv["fS"].values[i]))
+            else:
+                out.append(ev(i, "رفض صاعد عند قاع", name, lv["aL"].values[i]))
+        for i in np.flatnonzero((bear_base & (rAH | rFR)).values):
+            if rFR.values[i]:
+                out.append(ev(i, "رفض هابط عند مقاومة (قاع مكسور)", name, lv["fR"].values[i]))
+            else:
+                out.append(ev(i, "رفض هابط عند قمة", name, lv["aH"].values[i]))
+    return out
+
+
+def tidy(events):
+    """إزالة التكرار: رفض عند مستوى معكوس إذا وُجد تبادل أدوار بنفس الشمعة والفريم + فترة تهدئة."""
+    role_bull = {(e["i"], e["tf"]) for e in events if e["kind"].startswith("تبادل أدوار صاعد")}
+    role_bear = {(e["i"], e["tf"]) for e in events if e["kind"].startswith("تبادل أدوار هابط")}
+    out, last = [], {}
+    for e in sorted(events, key=lambda x: x["i"]):
+        k = e["kind"]
+        if k == "رفض صاعد عند دعم (قمة مخترقة)" and (e["i"], e["tf"]) in role_bull:
+            continue
+        if k == "رفض هابط عند مقاومة (قاع مكسور)" and (e["i"], e["tf"]) in role_bear:
+            continue
+        if k.startswith(("رفض", "تبادل")):
+            key = (k, e["tf"])
+            if e["i"] - last.get(key, -999) <= COOLDOWN_BARS:
+                continue
+            last[key] = e["i"]
+        out.append(e)
+    # لا نكرر تنبيه على نفس المستوى والفاصل والنوع خلال فترة التهدئة
+    res, last2 = [], {}
+    for e in out:
+        grp = ("break" if e["kind"] in ("اختراق قمة", "كسر قاع")
+               else "fake" if "وهمي" in e["kind"] else "respect")
+        key = (e["tf"], round(e["level"], 2), grp)
+        if e["i"] - last2.get(key, -999) <= LEVEL_COOLDOWN_BARS:
+            continue
+        last2[key] = e["i"]
+        res.append(e)
+    return res
+
+
+# ===================== التشغيل على سهم =====================
+def build_levels(df, ticker, loader, tz, sess_start):
+    chart_sec = SECS[CHART_INTERVAL]
+    src_h, daily, levels = None, None, []
+    for rule, label, secs in HTF:
+        if secs < chart_sec:
+            continue
+        if rule == "30min":
+            hdf = resample_session(df, 30, sess_start)
+        elif rule in ("1h", "4h"):
+            if src_h is None:
+                hh = loader(ticker, "1h", "730d")
+                src_h = to_tz(hh, tz) if hh is not None else (df if chart_sec <= 3600 else None)
+            if src_h is None:
+                continue
+            hdf = resample_session(src_h, 60 if rule == "1h" else 240, sess_start)
+        else:
+            if daily is None:
+                d = loader(ticker, "1d", "5y")
+                daily = to_tz(d, tz) if d is not None else None
+            if daily is None:
+                continue
+            hdf = daily if rule == "D" else weekly_from_daily(
+                daily, "W-THU" if ticker.endswith(".SR") else "W-FRI")
+        lv = swings(hdf).shift(1)                          # آخر شمعة مغلقة فقط (بدون إعادة رسم)
+        lv = lv.reindex(df.index, method="ffill")
+        # صلاحية المستويات المعكوسة (قمة مخترقة/قاع مكسور) بعد الكسر
+        window = pd.Timedelta(seconds=secs * RR_HTF_BARS)
+        for col in ("fS", "fR"):
+            s = lv[col]
+            chg = s.notna() & (s != s.shift(1))
+            t_chg = pd.Series(df.index, index=df.index).where(chg).ffill()
+            age = pd.Series(df.index, index=df.index) - t_chg
+            lv[col] = s.where(age <= window)
+        levels.append((label, secs, lv))
+    return levels
+
+
+def run_symbol(ticker, name, loader=load):
+    tz, sess_start = market(ticker)
+    raw = loader(ticker, CHART_INTERVAL, PERIODS[CHART_INTERVAL])
+    if raw is None or len(raw) < 100:
+        print(f"⚠️ لا توجد بيانات كافية لـ {ticker}")
+        return None, None
+    df = to_tz(raw, tz)
+    step = pd.Timedelta(seconds=SECS[CHART_INTERVAL])
+    df = df[df.index + step <= pd.Timestamp.now(tz="UTC")].copy()      # بدون الشمعة المفتوحة
+    rsi_ok = ((rsi_series(df["close"], RSI_LEN) >= RSI_MIN) | (not USE_RSI)).values
+    atr_s = atr_series(df, ATR_LEN)
+    atr = atr_s.values
+    # أعمدة قياس جودة الشمعة (للدرجة)
+    rng_ = (df["high"] - df["low"]).replace(0, np.nan)
+    df["_up"] = df["close"] >= df["low"] + 0.7 * rng_
+    df["_dn"] = df["close"] <= df["low"] + 0.3 * rng_
+    df["_body"] = (df["close"] - df["open"]).abs() / rng_
+    if USE_VOLUME and "volume" in df.columns:
+        df["_vr"] = df["volume"] / df["volume"].rolling(20).mean().replace(0, np.nan)
+    else:
+        df["_vr"] = np.nan
+    df["_atr"] = atr_s
+
+    levels = build_levels(df, ticker, loader, tz, sess_start)
+    events = []
+    for label, secs, lv in levels:
+        events += htf_break_events(df, lv, label)
+        events += fake_events(df, lv, label, rsi_ok)
+        events += role_events(df, lv, label, atr, rsi_ok)
+    events += rejection_events(df, [(lab, lv) for lab, _, lv in levels], rsi_ok)
+    return df, tidy(events)
+
+
+# ===================== التنبيهات =====================
+def score_event(df, e):
+    i, kind = e["i"], e["kind"]
+    bullish = ("صاعد" in kind) or kind.startswith("اختراق")
+    pts = TF_PTS.get(e["tf"], 1)                                   # وزن الفريم
+    pts += 1 if (df["_up"].values[i] if bullish else df["_dn"].values[i]) else 0   # إغلاق قوي بقرب القمة/القاع
+    b = df["_body"].values[i]
+    pts += 1 if (not np.isnan(b) and b >= 0.5) else 0              # جسم الشمعة كبير
+    vr = df["_vr"].values[i]
+    if not np.isnan(vr):
+        pts += 2 if vr >= 2.5 else 1 if vr >= 1.5 else 0           # حجم تداول مرتفع
+    if kind in ("اختراق قمة", "كسر قاع"):
+        a = df["_atr"].values[i]
+        if not np.isnan(a) and abs(df["close"].values[i] - e["level"]) >= 0.25 * a:
+            pts += 1                                               # اختراق حاسم وليس بالكاد
+    if "مكتمل" in kind:
+        pts += 1                                                   # نموذج مكتمل
+    return pts
+
+
+def build_alerts(df, name, ticker, events):
+    step = pd.Timedelta(seconds=SECS[CHART_INTERVAL])
+    rows = {}
+    for e in events:
+        if not SEND_WATCH and e["kind"].startswith("ترقب"):
+            continue
+        rows.setdefault(e["i"], []).append(e)
+    out = []
+    for i, evs in sorted(rows.items()):
+        evs = sorted(evs, key=lambda e: (TF_RANK.get(e["tf"], 9), e["kind"]))
+        score = max(score_event(df, e) for e in evs) + min(2, len({e["tf"] for e in evs}) - 1)   # + تعدد الفريمات
+        score = int(min(10, score))
+        t = (df.index[i] + step).tz_convert("Asia/Riyadh")      # وقت إغلاق الشمعة بتوقيت السعودية
+        out.append({"السهم": name, "الرمز": ticker,
+                    "السعر": round(float(df["close"].values[i]), 2),
+                    "الوقت (السعودية)": t.strftime("%H:%M"),
+                    "التاريخ": t.strftime("%Y-%m-%d"),
+                    "_score": score, "_t": t, "_i": i, "_dl": df.index[i].strftime("%Y-%m-%d"),
+                    "_events": [(e["kind"], e["tf"], e["level"]) for e in evs]})
+    return pd.DataFrame(out)
+
+
+def format_alert(r):
+    lines = [f'{r["السهم"]} ({r["الرمز"]})',
+             f'📅 التاريخ: {r["التاريخ"]}',
+             f'🕒 الوقت: {r["الوقت (السعودية)"]} (توقيت السعودية)',
+             f'💰 السعر: {r["السعر"]}   |   ⏱ إغلاق شمعة {NAMES[CHART_INTERVAL]}',
+             f'⭐ الجودة: {r["_score"]}/10',
+             '🔔 الحدث:']
+    for kind, tf, lvl in r["_events"]:
+        lines.append(f'• {kind} | الفاصل: {tf} | المستوى: {lvl:.2f}')
+    return "\n".join(lines)
+
+
+# ===================== الشارت =====================
+import re
+
+_AR_RUN = re.compile(r"([\u0600-\u06FF\u0750-\u077F]+)")
+_MIRROR = str.maketrans("()[]{}", ")(][}{")
+
+KIND_EN = {
+    "اختراق قمة": "High Break", "كسر قاع": "Low Break",
+    "ترقب كسر وهمي صاعد": "Bull Fakeout Watch", "ترقب كسر وهمي هابط": "Bear Fakeout Watch",
+    "كسر وهمي صاعد مكتمل": "Bull Fakeout Confirmed", "كسر وهمي هابط مكتمل": "Bear Fakeout Confirmed",
+    "تبادل أدوار صاعد (دعم)": "Role Reversal (Support)", "تبادل أدوار هابط (مقاومة)": "Role Reversal (Resistance)",
+    "رفض صاعد عند دعم (قمة مخترقة)": "Bull Rejection @ Flipped Support",
+    "رفض صاعد عند قاع": "Bull Rejection @ Low",
+    "رفض هابط عند مقاومة (قاع مكسور)": "Bear Rejection @ Flipped Resistance",
+    "رفض هابط عند قمة": "Bear Rejection @ High",
+}
+TF_EN = {"30د": "30m", "1س": "1H", "4س": "4H", "يومي": "Daily", "أسبوعي": "Weekly"}
+
+_reshaper = None
+_reshaper_failed = False
+
+
+def _shape(x):
+    """تشبيك حروف العربي. إذا المكتبة غير مثبتة يثبتها تلقائيًا."""
+    global _reshaper, _reshaper_failed
+    if _reshaper is None and not _reshaper_failed:
+        try:
+            try:
+                import arabic_reshaper
+            except ImportError:
+                import subprocess, sys
+                subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "arabic-reshaper"])
+                import arabic_reshaper
+            _reshaper = arabic_reshaper
+        except Exception as ex:
+            _reshaper_failed = True
+            print("⚠️ تعذر تحميل arabic-reshaper، الحروف ستظهر متقطعة:", ex)
+    return _reshaper.reshape(x) if _reshaper is not None else x
+
+
+def _ar_manual(s):
+    """ترتيب بصري يدوي للعربي (من اليمين لليسار) لمحركات رسم لا تدعم العربي."""
+    words = []
+    for w in s.split(" "):
+        if _AR_RUN.search(w):
+            vis = []
+            for p in _AR_RUN.split(w):
+                if not p:
+                    continue
+                vis.append(_shape(p)[::-1] if _AR_RUN.fullmatch(p) else p.translate(_MIRROR))
+            words.append("".join(vis[::-1]))
+        else:
+            words.append(w)
+    return " ".join(words[::-1])
+
+
+def ar(s):
+    return s if CHART_TEXT == "ar_native" else _ar_manual(s)
+
+
+def chart_label(kind, tf, lvl):
+    if CHART_TEXT == "en":
+        return f"{KIND_EN.get(kind, kind)} | {TF_EN.get(tf, tf)} | {lvl:.2f}"
+    return ar(f"{kind} | {tf} | {lvl:.2f}")
+
+
+def chart_title(name, ticker, t_alert):
+    ts = t_alert.strftime("%Y-%m-%d %H:%M")
+    if CHART_TEXT == "en":
+        return f"{ticker} | {CHART_INTERVAL} candle | {ts} (KSA time)"
+    return ar(f"{name} ({ticker}) | شمعة {NAMES[CHART_INTERVAL]} | {ts} (توقيت السعودية)")
+
+
+def make_chart(df, i, events, name, ticker, t_alert):
+    from matplotlib.figure import Figure
+    lo = max(0, i - CHART_BARS + 1)
+    w = df.iloc[lo:i + 1]
+    n = len(w)
+    x = np.arange(n)
+    o, h, l, c = (w[k].values for k in ("open", "high", "low", "close"))
+    up = c >= o
+    col = np.where(up, "#21a25a", "#d93025")
+
+    fig = Figure(figsize=(10, 6.2), dpi=110)
+    ax = fig.add_subplot(111)
+    ax.vlines(x, l, h, colors=col, linewidth=1.1, zorder=2)
+    ax.bar(x, np.maximum(np.abs(c - o), (h.max() - l.min()) * 0.002), bottom=np.minimum(o, c),
+           width=0.65, color=col, zorder=3)
+    ax.axvspan(n - 1.5, n - 0.5, color="#ffd54f", alpha=0.35, zorder=1)
+
+    seen, k = set(), 0
+    levels_used = []
+    for kind, tf, lvl in events:
+        key = (round(lvl, 4), tf)
+        if key in seen or k >= 5:
+            continue
+        seen.add(key)
+        bullish = ("صاعد" in kind) or kind.startswith("اختراق")
+        color = "#0b6e3a" if bullish else "#b3261e"
+        ax.axhline(lvl, color=color, linestyle="--", linewidth=1.6, zorder=4)
+        side_right = (k % 2 == 0)
+        ax.annotate(chart_label(kind, tf, lvl), xy=(n - 1 if side_right else 0, lvl),
+                    xytext=(-4 if side_right else 4, 4), textcoords="offset points",
+                    ha="right" if side_right else "left", va="bottom", fontsize=10, color=color,
+                    bbox=dict(boxstyle="round,pad=0.2", fc="white", ec=color, alpha=0.9), zorder=6)
+        levels_used.append(lvl)
+        k += 1
+
+    ymin = min([l.min()] + levels_used)
+    ymax = max([h.max()] + levels_used)
+    pad = (ymax - ymin) * 0.08 or ymax * 0.01
+    ax.set_ylim(ymin - pad, ymax + pad)
+    ax.set_xlim(-1, n + 1)
+
+    idx_r = w.index.tz_convert("Asia/Riyadh")
+    ticks = list(range(0, n, max(1, n // 7)))
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([idx_r[j].strftime("%m/%d\n%H:%M") for j in ticks], fontsize=9)
+    ax.yaxis.tick_right()
+    ax.grid(True, color="#e6e6e6", linewidth=0.7, zorder=0)
+    ax.set_title(chart_title(name, ticker, t_alert), fontsize=12)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    return buf.getvalue()
+
+
+# ===================== تيليجرام =====================
+def _tg(method, data, files=None):
+    import requests, time
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    for _ in range(3):
+        try:
+            r = requests.post(url, data=data, files=files, timeout=40)
+        except Exception as ex:
+            print("⚠️ خطأ اتصال بتيليجرام:", ex)
+            time.sleep(3)
+            continue
+        if r.ok:
+            return True
+        if r.status_code == 429:
+            time.sleep(r.json().get("parameters", {}).get("retry_after", 5) + 1)
+            continue
+        print("⚠️ تيليجرام رفض الطلب:", r.status_code, r.text[:200])
+        return False
+    return False
+
+
+def send_telegram(text):
+    return _tg("sendMessage", {"chat_id": CHAT_ID, "text": text[:4000]})
+
+
+def send_photo(png, caption):
+    return _tg("sendPhoto", {"chat_id": CHAT_ID, "caption": caption[:1000]},
+               files={"photo": ("chart.png", png, "image/png")})
+
+
+def send_alert(r, dfs):
+    text = format_alert(r)
+    if SEND_CHARTS:
+        try:
+            png = make_chart(dfs[r["الرمز"]], r["_i"], r["_events"], r["السهم"], r["الرمز"], r["_t"])
+            if len(text) <= 1000:
+                if send_photo(png, text):
+                    return True
+            elif send_photo(png, f'{r["السهم"]} ({r["الرمز"]}) | {r["التاريخ"]} {r["الوقت (السعودية)"]}'):
+                return send_telegram(text)
+        except Exception as ex:
+            print("⚠️ تعذر رسم الشارت:", ex)
+    return send_telegram(text)
+
+
+# ===================== تحميل مع كاش للبيانات الأطول =====================
+_cache = {}
+
+
+def cached_load(ticker, interval, period):
+    import time
+    if interval in ("1d", "1h") and period in ("5y", "730d"):
+        hit = _cache.get((ticker, interval))
+        if hit and time.time() - hit[0] < 1800:
+            return hit[1]
+        d = load(ticker, interval, period)
+        _cache[(ticker, interval)] = (time.time(), d)
+        return d
+    return load(ticker, interval, period)
+
+
+def scan_all():
+    frames, dfs = [], {}
+    for tkr, nm in SYMBOLS.items():
+        try:
+            df, events = run_symbol(tkr, nm, loader=cached_load)
+            if df is None:
+                continue
+            a = build_alerts(df, nm, tkr, events)
+            dfs[tkr] = df
+            if not a.empty:
+                frames.append(a)
+        except Exception as ex:
+            print(f"⚠️ خطأ في {tkr}: {ex}")
+    if not frames:
+        return pd.DataFrame(), dfs
+    return pd.concat(frames, ignore_index=True).sort_values("_t").reset_index(drop=True), dfs
+
+
+def in_replay(r):
+    if not REPLAY_RANGES:
+        return False
+    lo, hi = REPLAY_RANGES["SA" if r["الرمز"].endswith(".SR") else "US"]
+    return lo <= r["_dl"] <= hi
+
+
+def summary_text(sel):
+    kinds = pd.Series([k for evs in sel["_events"] for k, _, _ in evs]).value_counts()
+    stocks = sel["السهم"].value_counts()
+    return ("📊 ملخص الإعادة\nحسب النوع:\n" + "\n".join(f"• {k}: {v}" for k, v in kinds.items())
+            + "\n\nحسب السهم:\n" + "\n".join(f"• {k}: {v}" for k, v in stocks.items()))
+
+
+def main():
+    import time
+    ok = send_telegram(f"✅ بدأ اختبار المؤشر على {len(SYMBOLS)} أسهم | إشارات على شمعة {NAMES[CHART_INTERVAL]} | "
+                       f"قمم وقيعان: 30د/1س/4س/يومي/أسبوعي | الحساسية {ZZ_MULT} | أقل جودة {MIN_SCORE}/10")
+    if not ok:
+        print("❌ فشل الإرسال لتيليجرام. تأكد من التوكن ورقم المحادثة، وأنك ضغطت Start في البوت.")
+        return
+    alerts, dfs = scan_all()
+    sent = set()
+    if alerts.empty:
+        print("لا توجد تنبيهات في البيانات الحالية.")
+    else:
+        print("توزيع درجات الجودة (كل التنبيهات قبل الفلترة):")
+        print(alerts["_score"].value_counts().sort_index().to_string())
+        print(f"المقبول (الدرجة ≥ {MIN_SCORE}): {(alerts['_score'] >= MIN_SCORE).sum()} من {len(alerts)}")
+        if REPLAY_RANGES:
+            good = alerts[alerts["_score"] >= MIN_SCORE]
+            sel = good[good.apply(in_replay, axis=1)].tail(MAX_REPLAY) if len(good) else good
+            print(f"إعادة {len(sel)} تنبيه...")
+            send_telegram(f"🧪 إعادة التنبيهات: السعودي {REPLAY_RANGES['SA'][0]} → {REPLAY_RANGES['SA'][1]} | "
+                          f"الأمريكي {REPLAY_RANGES['US'][0]} → {REPLAY_RANGES['US'][1]} ({len(sel)} تنبيه)")
+            for _, r in sel.iterrows():
+                send_alert(r, dfs)
+                time.sleep(1.5)
+            if len(sel):
+                txt = summary_text(sel)
+                print(txt)
+                send_telegram(txt)
+        sent.update(alerts["الرمز"] + "|" + alerts["_t"].astype(str))
+
+    if not LIVE:
+        print("انتهت الإعادة.")
+        return
+    print(f"🔴 المتابعة الحية تعمل لمدة {LIVE_HOURS} ساعات. أوقفها بزر ■ في كولاب.")
+    end = time.time() + LIVE_HOURS * 3600
+    try:
+        while time.time() < end:
+            time.sleep(CHECK_EVERY_SEC)
+            alerts, dfs = scan_all()
+            if alerts.empty:
+                continue
+            now = pd.Timestamp.now(tz="UTC")
+            for _, r in alerts.iterrows():
+                k = f'{r["الرمز"]}|{r["_t"]}'
+                if k in sent:
+                    continue
+                sent.add(k)
+                if r["_score"] < MIN_SCORE:
+                    continue
+                if (now - r["_t"]).total_seconds() / 60 <= LIVE_MAX_AGE_MIN:
+                    send_alert(r, dfs)
+                    print("📨", r["السهم"], [e[:2] for e in r["_events"]], r["الوقت (السعودية)"])
+                    time.sleep(1.5)
+    except KeyboardInterrupt:
+        print("تم الإيقاف.")
+
+
+def chart_text_test():
+    """يرسل نفس الشارت بثلاث طرق كتابة لتختار الصحيحة."""
+    global CHART_TEXT
+    import time
+    rng = np.random.default_rng(1)
+    n = 80
+    c = 90 + np.cumsum(rng.normal(0, 0.3, n))
+    o = np.r_[c[0], c[:-1]]
+    h = np.maximum(o, c) + abs(rng.normal(0, 0.2, n))
+    l = np.minimum(o, c) - abs(rng.normal(0, 0.2, n))
+    idx = pd.date_range("2026-11-08 10:15", periods=n, freq="15min", tz="Asia/Riyadh")
+    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c}, index=idx)
+    evs = [("اختراق قمة", "1س", float(c[-3])), ("تبادل أدوار صاعد (دعم)", "4س", float(c[-3]) - 0.9)]
+    old = CHART_TEXT
+    for mode, cap in (("ar_native", "الصورة 1"), ("ar_manual", "الصورة 2"), ("en", "الصورة 3")):
+        CHART_TEXT = mode
+        png = make_chart(df, n - 1, evs, "الحفر العربية", "2381.SR", idx[-1] + pd.Timedelta(minutes=15))
+        send_photo(png, cap)
+        time.sleep(1.5)
+    CHART_TEXT = old
+    send_telegram("اختر رقم الصورة اللي الكتابة فيها صحيحة (تُقرأ من اليمين لليسار)، ثم اكتب لي الرقم.")
+    print("تم إرسال 3 صور اختبار إلى تيليجرام.")
+
+
+if RUN_CHART_TEXT_TEST:
+    chart_text_test()
+else:
+    main()
