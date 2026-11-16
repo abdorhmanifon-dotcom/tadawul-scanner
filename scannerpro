@@ -4,73 +4,269 @@ import pandas as pd
 
 # ===================== الإعدادات =====================
 SYMBOLS = {
-    "2370.SR": "مسك", "2380.SR": "بترو رابغ", "1111.SR": "مجموعة تداول", "2100.SR": "وفرة", "2300.SR": "صناعة الورق",
-    "2381.SR": "الحفر العربية", "6050.SR": "الأسماك", "6012.SR": "ريدان", "1213.SR": "نسيج", "2180.SR": "فيبكو",
-    "2222.SR": "أرامكو","1120.SR": "الراجحي","7010.SR": "الاتصالات السعودية", "2120.SR": "متطورة", "2090.SR": "جبسكو",
-    "1830.SR": "لجام", "2381.SR": "أديس", "2030.SR": "المصافي",
-    "4030.SR": "البحري", "2130.SR": "صدق", "4240.SR": "سينومي ريتيل",
-    "2040.SR": "الخزف السعودي", "4230.SR": "البحر الأحمر", "4061.SR": "أنعام",
-    "RKLB": "روكيت لاب", "RKLB": "روكيت لاب", 
+SYMBOLS = {
+    # ========== السوق السعودي (غير مالي + غير إسمنت) ==========
+    "2222.SR": "أرامكو السعودية",
+    "1211.SR": "معادن",
+    "7010.SR": "الاتصالات السعودية",
+    "2010.SR": "سابك",
+    "2082.SR": "أكوا باور",
+    "4013.SR": "سليمان الحبيب",
+    "5110.SR": "الكهرباء السعودية",
+    "2020.SR": "سابك للمغذيات الزراعية",
+    "7020.SR": "موبايلي",
+    "2280.SR": "المراعي",
+    "4030.SR": "البحري",
+    "2380.SR": "بترو رابغ",
+    "7203.SR": "علم",
+    "7202.SR": "سلوشنز",
+    "4190.SR": "جرير",
+    "4300.SR": "دار الأركان",
+    "2382.SR": "أديس",
+    "2381.SR": "الحفر العربية",
+    "2030.SR": "المصافي",
+    "4001.SR": "العثيم",
+    "2050.SR": "صافولا",
+    "1212.SR": "أسترا الصناعية",
+    "4002.SR": "المواساة",
+    "4004.SR": "دله الصحية",
+    "4007.SR": "الحمادي",
+    "4009.SR": "السعودي الألماني",
+    "1830.SR": "لجام",
+    "4142.SR": "كابلات الرياض",
+    "1303.SR": "الصناعات الكهربائية",
+    "2290.SR": "ينساب",
+    "2310.SR": "سبكيم",
+    "2330.SR": "المتقدمة",
+    "2350.SR": "كيان السعودية",
+    "2060.SR": "التصنيع",
+    "1201.SR": "تكوين",
+    "1202.SR": "مبكو",
+    "1210.SR": "بي سي آي",
+    "1301.SR": "أسلاك",
+    "1304.SR": "اليمامة للحديد",
+    "1320.SR": "أنابيب السعودية",
+    "1321.SR": "أنابيب الشرق",
+    "1322.SR": "أماك",
+    "2001.SR": "كيمانول",
+    "2090.SR": "جبسكو",
+    "2150.SR": "زجاج",
+    "2170.SR": "اللجين",
+    "2180.SR": "فيبكو",
+    "2200.SR": "أنابيب",
+    "2210.SR": "نماء للكيماويات",
+    "2220.SR": "معدنية",
+    "2223.SR": "لوبريف",
+    "2300.SR": "صناعة الورق",
+    "2040.SR": "الخزف السعودي",
+    "2110.SR": "الكابلات السعودية",
+    "2320.SR": "البابطين",
+    "2370.SR": "مسك",
+    "2270.SR": "سدافكو",
+    "4003.SR": "إكسترا",
+    "1810.SR": "سيرا",
+    "2070.SR": "الدوائية",
+    "4015.SR": "جمجوم فارما",
+    "4200.SR": "الدريس",
+    "4031.SR": "الخدمات الأرضية",
+    "4040.SR": "سابتكو",
+    "2080.SR": "الغاز",
+    "2083.SR": "مرافق",
+    "1213.SR": "نسيج",
+    "1214.SR": "شاكر",
+    "1302.SR": "بوان",
+    "2160.SR": "أميانتيت",
+    "4011.SR": "لازوردي",
+    "4161.SR": "بن داود",
+    "4164.SR": "النهدي",
+    "6002.SR": "هرفي",
+    "6012.SR": "ريدان",
+    "6050.SR": "الأسماك",
+    "7030.SR": "زين",
+    "2100.SR": "وفرة",
+    "2130.SR": "صدق",
+    "4230.SR": "البحر الأحمر",
+    "4061.SR": "أنعام",
+    "4240.SR": "سينومي ريتيل",
+    "1323.SR": "يو سي آي سي",
+    "1831.SR": "مهارة",
+    "4008.SR": "ساكو",
+    "4191.SR": "أبو معطي",
+    "6010.SR": "نادك",
+    "2283.SR": "المطاحن الأولى",
+    "2284.SR": "المطاحن الحديثة",
+    "4016.SR": "أفالون فارما",
+    "4017.SR": "فقيه الطبية",
+    "1832.SR": "صدر",
+    "1833.SR": "الموارد",
+    "1834.SR": "سماسكو",
+    "6001.SR": "حلواني إخوان",
+    "4162.SR": "المنجم للأغذية",
+    "4163.SR": "الدواء",
+    "4165.SR": "الماجد للعود",
+    "7200.SR": "المعمر لأنظمة المعلومات",
+    "7204.SR": "برزنتيشن",
+    "7211.SR": "عزم",
+    "4263.SR": "سال",
+    "2081.SR": "الخريف",
+    "4145.SR": "العبيكان للزجاج",
+    "2340.SR": "ارتيكس",
+    "2360.SR": "الفخارية",
+
+    # ========== السوق الأمريكي (نفس القائمة السابقة - 25 من كل فئة) ==========
+    # Mega Cap
+    "AAPL": "أبل",
+    "NVDA": "إنفيديا",
+    "MSFT": "مايكروسوفت",
+    "GOOGL": "ألفابت",
+    "AMZN": "أمازون",
+    "AVGO": "برودكوم",
+    "META": "ميتا",
+    "TSLA": "تسلا",
+    "LLY": "إيلي ليلي",
+    "WMT": "وولمارت",
+    "MU": "ميكرون",
+    "AMD": "إيه إم دي",
+    "XOM": "إكسون موبيل",
+    "JNJ": "جونسون آند جونسون",
+    "COST": "كوستكو",
+    "CVX": "شيفرون",
+    "KO": "كوكا كولا",
+    "PLTR": "بالانتير",
+    "PG": "بروكتر آند غامبل",
+    "ORCL": "أوراكل",
+    "CSCO": "سيسكو",
+    "UNH": "يونايتد هيلث",
+    "MRK": "ميرك",
+    "HD": "هوم ديبو",
+    "CAT": "كاتربيلر",
+
+    # Large Cap
+    "NFLX": "نتفليكس",
+    "CRM": "سيلزفورس",
+    "ADBE": "أدوبي",
+    "PEP": "بيبسيكو",
+    "TMO": "ثيرمو فيشر",
+    "ACN": "أكسنتشر",
+    "LIN": "ليندي",
+    "DHR": "داناهر",
+    "ABT": "أبوت",
+    "TXN": "تكساس إنسترومنتس",
+    "QCOM": "كوالكوم",
+    "INTU": "إنتيويت",
+    "AMGN": "أمجين",
+    "ISRG": "إنتيوتيف سرجيكال",
+    "BKNG": "بوكينج",
+    "GE": "جنرال إلكتريك",
+    "UBER": "أوبر",
+    "NOW": "سيرفس ناو",
+    "PANW": "بالو ألتو",
+    "AMAT": "أبلايد ماتيريالز",
+    "LRCX": "لام ريسيرش",
+    "SBUX": "ستاربكس",
+    "MDT": "ميدترونيك",
+    "SYK": "سترايكير",
+    "BMY": "بريستول مايرز",
+
+    # Mid Cap
+    "CRWD": "كراودسترايك",
+    "SNOW": "سنوفليك",
     "SMCI": "سوبر مايكرو",
+    "MDB": "مونجو دي بي",
+    "DDOG": "داتادوغ",
+    "NET": "كلاودفلير",
+    "ZS": "زي سكيلر",
+    "TEAM": "أتلاسيان",
+    "FTNT": "فورتينت",
+    "WDAY": "ووركداي",
+    "ANET": "أريستا نتوركس",
+    "ON": "أون سيميكونداكتور",
+    "MPWR": "مونوليثيك باور",
+    "ALGN": "ألاين تكنولوجي",
+    "DXCM": "ديكسكوم",
+    "IDXX": "آيدكس",
+    "VRSK": "فيريسك",
+    "CTAS": "سينتاس",
+    "FAST": "فاستينال",
+    "ODFL": "أولد دومينيون",
+    "ROST": "روس ستورز",
+    "DLTR": "دولار تري",
+    "TSCO": "تراكتور سابلاي",
+    "POOL": "بول كورب",
+    "ULTA": "ألتا بيوتي",
+
+    # Small Cap
+    "RKLB": "روكيت لاب",
+    "ASTS": "أست سبيس موبايل",
+    "IONQ": "أيون كيو",
+    "JOBY": "جوبي أفييشن",
+    "BKSY": "بلاك سكاي",
     "MSTR": "ستراتيجي",
-    "BKSY": "بلاك سكاي", "AAPL": "أبل",
-"NVDA": "إنفيديا",
-"MSFT": "مايكروسوفت",
-"GOOGL": "ألفابت",
-"AMZN": "أمازون", "TSLA": "تسلا",
-"AMD": "إيه إم دي",
-"AVGO": "برودكوم",
-"META": "ميتا",
-"LLY": "إيلي ليلي", "SMCI": "سوبر مايكرو",
-"MSTR": "ستراتيجي",
-"PLTR": "بالانتير",
-"CRWD": "كراودسترايك",
-"SNOW": "سنوفليك", "RKLB": "روكيت لاب",
-"BKSY": "بلاك سكاي",
-"ASTS": "أست سبيس موبايل",
-"IONQ": "أيون كيو",
-"JOBY": "جوبي أفييشن",
+    "UPST": "أبستارت",
+    "AFRM": "أفيرم",
+    "SOFI": "سوفي",
+    "HOOD": "روبن هود",
+    "COIN": "كوين بيس",
+    "RBLX": "روبلوكس",
+    "U": "يونيتي",
+    "PATH": "يو آي باث",
+    "AI": "سي ثري آي",
+    "APP": "أب لوفين",
+    "CELH": "سيلسيوس",
+    "DUOL": "دولينجو",
+    "TOST": "توست",
+    "BILL": "بيل هولدنغز",
+    "GTLB": "جيت لاب",
+    "S": "سينتينيل ون",
+    "ESTC": "إيلاستيك",
+    "CFLT": "كونفلونت",
+    "PCOR": "بروكور"
+}
 }
 
 # ===== تيليجرام =====
 BOT_TOKEN = "9092598432:AAGARSJz4ye5PgDQVwwClyDa3jhS56Mp5_g"
 CHAT_ID = "7120527121"
+
+# ===== فترة الإعادة (التنبيهات التاريخية) حسب تاريخ السوق نفسه =====
+REPLAY_RANGES = {"SA": ("2026-11-08", "2026-11-16"),    # السعودي
+                 "US": ("2026-11-09", "2026-11-13")}    # الأمريكي
 # REPLAY_RANGES = None   # بدون إعادة
-MAX_REPLAY = 1000      # أقصى عدد تنبيهات تُرسل في الإعادة
+MAX_REPLAY = 3000       # أقصى عدد تنبيهات تُرسل في الإعادة
 SEND_CHARTS = True     # إرفاق شارت مع كل تنبيه
-CHART_BARS = 250       # عدد الشموع في الشارت
-CHART_TEXT = "ar_manual"     # لغة كتابة الشارت: "en" إنجليزي | "ar_native" | "ar_manual" (عربي)
-RUN_CHART_TEXT_TEST = False   # True = أرسل 3 صور اختبار للكتابة ثم توقف. بعد ما تتأكد اجعله False
+CHART_BARS = 500        # عدد الشموع في الشارت
+CHART_TEXT = "ar_manual"     # لغة كتابة الشارت: "ar_manual" عربي (الصحيح عندك) | "en" إنجليزي
+VOL_MULT = 2               # شمعة الأحجام: حجم الشمعة ≥ هذا المضاعف × متوسط 20 شمعة (تظهر بالأزرق الداكن)
+MARU_BODY = 0.85             # الماربوزو: نسبة الجسم من مدى الشمعة (أخضر كامل للصاعد، أحمر كامل للهابط)
 
 # ===== المتابعة الحية =====
 LIVE = True
 LIVE_HOURS = 8
 CHECK_EVERY_SEC = 120
-LIVE_MAX_AGE_MIN = 45
+LIVE_MAX_AGE_MIN = 75
 SEND_WATCH = False     # True = إضافة إشارات "ترقب" (لمس المستوى بالذيل قبل اكتمال النموذج)
 
 # ===== جودة التنبيهات (لتقليل العدد) =====
-MIN_SCORE = 7             # أقل درجة جودة (من 10) لإرسال التنبيه. ارفعها لتقليل العدد وخفضها لزيادته
-LEVEL_COOLDOWN_BARS = 12   # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (12 شمعة = 3 ساعات)
+MIN_SCORE = 7              # أقل درجة جودة (من 10) لإرسال التنبيه. ارفعها لتقليل العدد وخفضها لزيادته
+LEVEL_COOLDOWN_BARS = 8    # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (8 شموع × 30د = 4 ساعات)
 USE_VOLUME = True          # احتساب حجم التداول في درجة الجودة
-TF_PTS = {"30د": 1, "1س": 2, "4س": 3, "يومي": 4, "أسبوعي": 5}   # وزن الفريم في الدرجة
+TF_PTS = {"1س": 2, "4س": 3, "يومي": 4, "أسبوعي": 5}   # وزن الفريم في الدرجة
 
 # ===== المنطق =====
-CHART_INTERVAL = "30m"           # فريم الإشارات: 5m / 15m / 30m / 1h (القمم والقيعان دائمًا من الفريمات الأعلى)
+CHART_INTERVAL = "30m"           # فريم التأكيد (إغلاق الشمعة فوق/تحت المستوى): 15m / 30m / 1h. القمم والقيعان دائمًا من الفريمات الأعلى
 ZZ_MULT, ATR_LEN = 3.0, 14       # حساسية ZigZag وفترة ATR
 TOL_ATR = 0.8                    # مدى القرب من المستوى (× ATR) لشموع الرفض
 RR_TOL_ATR = 0.3                 # مدى لمس المستوى في تبادل الأدوار (× ATR)
 RR_HTF_BARS = 20                 # صلاحية المستوى المخترق لتبادل الأدوار (عدد شموع من فريمه)
-MAX_CONFIRM = 15                 # أقصى شموع لاكتمال الكسر الوهمي بعد شمعة الكسر
-COOLDOWN_BARS = 4                # لا نكرر نفس الرفض/تبادل الأدوار على نفس الفريم قبل هذا العدد من الشموع
+MAX_CONFIRM = 10                  # أقصى شموع لاكتمال الكسر الوهمي بعد شمعة الكسر
+COOLDOWN_BARS = 3                # لا نكرر نفس الرفض/تبادل الأدوار على نفس الفريم قبل هذا العدد من الشموع
 WATCH_WICK_ONLY = False          # الترقب فقط عند الكسر بالذيل
-USE_RSI, RSI_LEN, RSI_MIN = True, 14, 42
 
 PERIODS = {"5m": "60d", "15m": "60d", "30m": "60d", "1h": "730d"}
 SECS = {"5m": 300, "15m": 900, "30m": 1800, "1h": 3600}
 NAMES = {"5m": "5د", "15m": "15د", "30m": "30د", "1h": "1س"}
-HTF = [("30min", "30د", 1800), ("1h", "1س", 3600), ("4h", "4س", 14400),
-       ("D", "يومي", 86400), ("W", "أسبوعي", 604800)]
+HTF = [("1h", "1س", 3600), ("4h", "4س", 14400),
+       ("D", "يومي", 86400), ("W", "أسبوعي", 604800)]       # مصادر القمم والقيعان
 TF_RANK = {lab: k for k, (_, lab, _) in enumerate(HTF)}
 
 
@@ -134,12 +330,6 @@ def atr_series(df, n):
     tr = pd.concat([df["high"] - df["low"], (df["high"] - pc).abs(),
                     (df["low"] - pc).abs()], axis=1).max(axis=1)
     return rma(tr, n)
-
-
-def rsi_series(c, n):
-    d = c.diff()
-    up, dn = d.clip(lower=0), -d.clip(upper=0)
-    return 100 - 100 / (1 + rma(up, n) / rma(dn, n))
 
 
 # ===================== القمم والقيعان (بالذيول) =====================
@@ -316,15 +506,23 @@ def tidy(events):
 
 
 # ===================== التشغيل على سهم =====================
+def marubozu_flags(o, h, l, c):
+    """ماربوزو: جسم كبير وذيول صغيرة جدًا."""
+    body = np.abs(c - o)
+    rng = h - l
+    upper = h - np.maximum(o, c)
+    lower = np.minimum(o, c) - l
+    base = (body > rng * MARU_BODY) & (upper < body * 0.2) & (lower < body * 0.2)
+    return base & (c > o), base & (c < o)
+
+
 def build_levels(df, ticker, loader, tz, sess_start):
     chart_sec = SECS[CHART_INTERVAL]
     src_h, daily, levels = None, None, []
     for rule, label, secs in HTF:
         if secs < chart_sec:
             continue
-        if rule == "30min":
-            hdf = resample_session(df, 30, sess_start)
-        elif rule in ("1h", "4h"):
+        if rule in ("1h", "4h"):
             if src_h is None:
                 hh = loader(ticker, "1h", "730d")
                 src_h = to_tz(hh, tz) if hh is not None else (df if chart_sec <= 3600 else None)
@@ -362,7 +560,7 @@ def run_symbol(ticker, name, loader=load):
     df = to_tz(raw, tz)
     step = pd.Timedelta(seconds=SECS[CHART_INTERVAL])
     df = df[df.index + step <= pd.Timestamp.now(tz="UTC")].copy()      # بدون الشمعة المفتوحة
-    rsi_ok = ((rsi_series(df["close"], RSI_LEN) >= RSI_MIN) | (not USE_RSI)).values
+    rsi_ok = np.ones(len(df), dtype=bool)      # بدون فلتر RSI
     atr_s = atr_series(df, ATR_LEN)
     atr = atr_s.values
     # أعمدة قياس جودة الشمعة (للدرجة)
@@ -375,6 +573,8 @@ def run_symbol(ticker, name, loader=load):
     else:
         df["_vr"] = np.nan
     df["_atr"] = atr_s
+    mb, mr = marubozu_flags(df["open"].values, df["high"].values, df["low"].values, df["close"].values)
+    df["_mb"], df["_mr"] = mb, mr
 
     levels = build_levels(df, ticker, loader, tz, sess_start)
     events = []
@@ -423,6 +623,7 @@ def build_alerts(df, name, ticker, events):
                     "السعر": round(float(df["close"].values[i]), 2),
                     "الوقت (السعودية)": t.strftime("%H:%M"),
                     "التاريخ": t.strftime("%Y-%m-%d"),
+                    "_vr": float(df["_vr"].values[i]), "_maru": int(df["_mb"].values[i]) - int(df["_mr"].values[i]),
                     "_score": score, "_t": t, "_i": i, "_dl": df.index[i].strftime("%Y-%m-%d"),
                     "_events": [(e["kind"], e["tf"], e["level"]) for e in evs]})
     return pd.DataFrame(out)
@@ -433,8 +634,12 @@ def format_alert(r):
              f'📅 التاريخ: {r["التاريخ"]}',
              f'🕒 الوقت: {r["الوقت (السعودية)"]} (توقيت السعودية)',
              f'💰 السعر: {r["السعر"]}   |   ⏱ إغلاق شمعة {NAMES[CHART_INTERVAL]}',
-             f'⭐ الجودة: {r["_score"]}/10',
-             '🔔 الحدث:']
+             f'⭐ الجودة: {r["_score"]}/10']
+    if not np.isnan(r["_vr"]) and r["_vr"] >= VOL_MULT:
+        lines.append(f'📊 شمعة أحجام عالية (×{r["_vr"]:.1f} من المتوسط)')
+    if r["_maru"] != 0:
+        lines.append('🕯 شمعة ماربوزو ' + ('صاعدة' if r["_maru"] > 0 else 'هابطة'))
+    lines.append('🔔 الحدث:')
     for kind, tf, lvl in r["_events"]:
         lines.append(f'• {kind} | الفاصل: {tf} | المستوى: {lvl:.2f}')
     return "\n".join(lines)
@@ -456,7 +661,7 @@ KIND_EN = {
     "رفض هابط عند مقاومة (قاع مكسور)": "Bear Rejection @ Flipped Resistance",
     "رفض هابط عند قمة": "Bear Rejection @ High",
 }
-TF_EN = {"30د": "30m", "1س": "1H", "4س": "4H", "يومي": "Daily", "أسبوعي": "Weekly"}
+TF_EN = {"1س": "1H", "4س": "4H", "يومي": "Daily", "أسبوعي": "Weekly"}
 
 _reshaper = None
 _reshaper_failed = False
@@ -520,14 +725,27 @@ def make_chart(df, i, events, name, ticker, t_alert):
     n = len(w)
     x = np.arange(n)
     o, h, l, c = (w[k].values for k in ("open", "high", "low", "close"))
-    up = c >= o
-    col = np.where(up, "#21a25a", "#d93025")
+    mb, mr = marubozu_flags(o, h, l, c)
+    vr = w["_vr"].values if "_vr" in w.columns else np.full(n, np.nan)
+    hv = np.nan_to_num(vr, nan=0.0) >= VOL_MULT
+    face, edge = [], []
+    for k_ in range(n):
+        if mb[k_]:
+            face.append("#16a34a"); edge.append("#16a34a")        # ماربوزو صاعد: أخضر كامل
+        elif mr[k_]:
+            face.append("#dc2626"); edge.append("#dc2626")        # ماربوزو هابط: أحمر كامل
+        elif hv[k_]:
+            face.append("#00008B"); edge.append("#00008B")        # شمعة أحجام: أزرق داكن
+        elif c[k_] >= o[k_]:
+            face.append("#ffffff"); edge.append("#000000")        # شمعة صاعدة: أبيض
+        else:
+            face.append("#000000"); edge.append("#000000")        # شمعة هابطة: أسود
 
     fig = Figure(figsize=(10, 6.2), dpi=110)
     ax = fig.add_subplot(111)
-    ax.vlines(x, l, h, colors=col, linewidth=1.1, zorder=2)
+    ax.vlines(x, l, h, colors=edge, linewidth=1.1, zorder=2)
     ax.bar(x, np.maximum(np.abs(c - o), (h.max() - l.min()) * 0.002), bottom=np.minimum(o, c),
-           width=0.65, color=col, zorder=3)
+           width=0.65, color=face, edgecolor=edge, linewidth=0.9, zorder=3)
     ax.axvspan(n - 1.5, n - 0.5, color="#ffd54f", alpha=0.35, zorder=1)
 
     seen, k = set(), 0
@@ -663,7 +881,8 @@ def summary_text(sel):
 def main():
     import time
     ok = send_telegram(f"✅ بدأ اختبار المؤشر على {len(SYMBOLS)} أسهم | إشارات على شمعة {NAMES[CHART_INTERVAL]} | "
-                       f"قمم وقيعان: 30د/1س/4س/يومي/أسبوعي | الحساسية {ZZ_MULT} | أقل جودة {MIN_SCORE}/10")
+                       f"قمم وقيعان: 1س/4س/يومي/أسبوعي | التأكيد بإغلاق شمعة {NAMES[CHART_INTERVAL]} | "
+                       f"الحساسية {ZZ_MULT} | أقل جودة {MIN_SCORE}/10")
     if not ok:
         print("❌ فشل الإرسال لتيليجرام. تأكد من التوكن ورقم المحادثة، وأنك ضغطت Start في البوت.")
         return
@@ -717,31 +936,4 @@ def main():
         print("تم الإيقاف.")
 
 
-def chart_text_test():
-    """يرسل نفس الشارت بثلاث طرق كتابة لتختار الصحيحة."""
-    global CHART_TEXT
-    import time
-    rng = np.random.default_rng(1)
-    n = 80
-    c = 90 + np.cumsum(rng.normal(0, 0.3, n))
-    o = np.r_[c[0], c[:-1]]
-    h = np.maximum(o, c) + abs(rng.normal(0, 0.2, n))
-    l = np.minimum(o, c) - abs(rng.normal(0, 0.2, n))
-    idx = pd.date_range("2026-11-08 10:15", periods=n, freq="15min", tz="Asia/Riyadh")
-    df = pd.DataFrame({"open": o, "high": h, "low": l, "close": c}, index=idx)
-    evs = [("اختراق قمة", "1س", float(c[-3])), ("تبادل أدوار صاعد (دعم)", "4س", float(c[-3]) - 0.9)]
-    old = CHART_TEXT
-    for mode, cap in (("ar_native", "الصورة 1"), ("ar_manual", "الصورة 2"), ("en", "الصورة 3")):
-        CHART_TEXT = mode
-        png = make_chart(df, n - 1, evs, "الحفر العربية", "2381.SR", idx[-1] + pd.Timedelta(minutes=15))
-        send_photo(png, cap)
-        time.sleep(1.5)
-    CHART_TEXT = old
-    send_telegram("اختر رقم الصورة اللي الكتابة فيها صحيحة (تُقرأ من اليمين لليسار)، ثم اكتب لي الرقم.")
-    print("تم إرسال 3 صور اختبار إلى تيليجرام.")
-
-
-if RUN_CHART_TEXT_TEST:
-    chart_text_test()
-else:
-    main()
+main()
