@@ -51,3 +51,35 @@ def weekly_from_daily(d, anchor):
     w.index = w.index - pd.Timedelta(days=4)
 
     return w
+
+PERIODS = {
+    "5m": "60d",
+    "15m": "60d",
+    "30m": "60d",
+    "1h": "730d"
+}
+
+SECS = {
+    "5m": 300,
+    "15m": 900,
+    "30m": 1800,
+    "1h": 3600
+}
+
+NAMES = {
+    "5m": "5د",
+    "15m": "15د",
+    "30m": "30د",
+    "1h": "1س"
+}
+
+HTF = [
+    ("1h", "1س", 3600),
+    ("4h", "4س", 14400),
+    ("D", "يومي", 86400),
+    ("W", "أسبوعي", 604800)
+]
+
+TF_RANK = {
+    lab: k for k, (_, lab, _) in enumerate(HTF)
+}
