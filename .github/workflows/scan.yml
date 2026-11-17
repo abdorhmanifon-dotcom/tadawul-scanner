@@ -1,4 +1,5 @@
-name: scanner
+
+name: Rased - Markets Scanner
 
 on:
   schedule:
@@ -9,31 +10,42 @@ permissions:
   contents: write
 
 concurrency:
-  group: scanner
+  group: rased-scanner
   cancel-in-progress: false
 
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
+
     env:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-      CHAT_ID: ${{ secrets.CHAT_ID }}
+      CHAT_ID_SA: ${{ secrets.CHAT_ID_SA }}
+      CHAT_ID_US: ${{ secrets.CHAT_ID_US }}
+      RASED_DRY_RUN: "true"
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -q yfinance pandas numpy matplotlib requests arabic-reshaper
-      - run: python scanner.py
-      - name: حفظ حالة التنبيهات المرسلة
+
+      - name: Install requirements
         run: |
-          if [ -f sent_state.json ]; then
-            git config user.name "scanner-bot"
-            git config user.email "scanner-bot@users.noreply.github.com"
-            git add sent_state.json
-            git commit -m "state" || echo "no changes"
-            git push
-          else
-            echo "لا يوجد ملف حالة (السوق مغلق)"
-          fi
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Rased Hub
+        run: python -u hub.py
+
+      - name: Save alert states
+        run: |
+          git config user.name "rased-bot"
+          git config user.email "rased-bot@users.noreply.github.com"
+          git add sent_state.json
+          git add -f sent_state_sa.json sent_state_us.json || true
+          git commit -m "Update Rased alert states" || echo "No changes"
+          git push
