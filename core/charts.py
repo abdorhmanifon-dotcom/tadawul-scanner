@@ -354,3 +354,7 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
         bbox_inches="tight"
     )
 
+    buffer.seek(0)
+    image = buffer.getvalue()
+
+    return image
