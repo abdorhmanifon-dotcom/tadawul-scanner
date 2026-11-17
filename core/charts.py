@@ -37,7 +37,6 @@ TF_EN = {
 # معالجة النصوص العربية واتجاه الكتابة
 # ==================================================
 
-
 def _shape(text):
     text = str(text)
 
@@ -64,6 +63,12 @@ def _shape(text):
     except (ImportError, ValueError):
         return text
 
+
+def ar(text, mode="ar"):
+    if mode == "en":
+        return str(text)
+
+    return _shape(text)
 
 
 def chart_label(kind, mode="ar"):
@@ -616,7 +621,6 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
             face = C["red"]
             edge = C["red"]
 
-        # الظل
         ax.vlines(
             j,
             l[j],
@@ -654,7 +658,6 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
             )
         )
 
-        # إطار شمعة الإشارة
         if j == signal_x:
 
             pad = max(
@@ -858,7 +861,6 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
             zorder=3
         )
 
-    # متوسط حجم التداول
     finite_avg = volume_avg[
         np.isfinite(volume_avg)
     ]
