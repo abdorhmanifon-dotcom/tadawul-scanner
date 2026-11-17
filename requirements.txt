@@ -1,4 +1,8 @@
+
 pandas
 numpy
 yfinance
 requests
+matplotlib
+arabic-reshaper
+python-bidi
