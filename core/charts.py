@@ -37,6 +37,7 @@ TF_EN = {
 # معالجة النصوص العربية واتجاه الكتابة
 # ==================================================
 
+
 def _shape(text):
     text = str(text)
 
@@ -44,7 +45,16 @@ def _shape(text):
         import arabic_reshaper
         from bidi.algorithm import get_display
 
-        reshaped = arabic_reshaper.reshape(text)
+        reshaper = arabic_reshaper.ArabicReshaper(
+            configuration={
+                "delete_harakat": False,
+                "support_ligatures": True,
+                "shift_harakat_position": True,
+                "use_unshaped_instead_of_isolated": True
+            }
+        )
+
+        reshaped = reshaper.reshape(text)
 
         return get_display(
             reshaped,
@@ -54,12 +64,6 @@ def _shape(text):
     except (ImportError, ValueError):
         return text
 
-
-def ar(text, mode="ar"):
-    if mode == "en":
-        return str(text)
-
-    return _shape(text)
 
 
 def chart_label(kind, mode="ar"):
