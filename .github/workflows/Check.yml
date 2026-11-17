@@ -1,5 +1,5 @@
 
-name: Rased - Market Test
+name: Rased - Chart Design Test
 
 on:
   push:
@@ -8,12 +8,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  chart-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    env:
-      RASED_DRY_RUN: "true"
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -29,6 +26,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Rased Market Analysis
+      - name: Generate Rased Chart
         run: |
-          python -u hub.py
+          python -u chart_test.py
+
+      - name: Upload Chart Image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rased-Chart-Test
+          path: rased_murafiq_test.png
+          if-no-files-found: warn
