@@ -1,0 +1,29 @@
+
+name: Rased - Import Check
+
+on:
+  push:
+    branches:
+      - rased-development
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check project imports
+        run: |
+          python -c "import hub; print('RASED IMPORTS OK')"
