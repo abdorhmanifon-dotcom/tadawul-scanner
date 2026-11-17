@@ -22,7 +22,7 @@ jobs:
       BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
       CHAT_ID_SA: ${{ secrets.CHAT_ID_SA }}
       CHAT_ID_US: ${{ secrets.CHAT_ID_US }}
-      RASED_DRY_RUN: "true"
+      RASED_DRY_RUN: "false"
 
     steps:
       - name: Checkout repository
