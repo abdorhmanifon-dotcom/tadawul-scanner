@@ -1,14 +1,19 @@
 
-name: Rased - Import Check
+name: Rased - Market Test
 
 on:
   push:
     branches:
       - rased-development
+  workflow_dispatch:
 
 jobs:
-  check:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      RASED_DRY_RUN: "true"
 
     steps:
       - name: Checkout repository
@@ -24,6 +29,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Check project imports
+      - name: Run Rased Market Analysis
         run: |
-          python -c "import hub; print('RASED IMPORTS OK')"
+          python -u hub.py
