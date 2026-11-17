@@ -62,7 +62,7 @@ WATCH_WICK_ONLY = False
 
 SEND_CHARTS = True
 CHART_BARS = 500
-CHART_TEXT = "ar_manual"
+CHART_TEXT = "en"
 
 VOL_MULT = 2
 MARU_BODY = 0.85
