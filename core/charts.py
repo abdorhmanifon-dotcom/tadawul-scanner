@@ -1,11 +1,11 @@
 
 import io
+
 import numpy as np
 import pandas as pd
 
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle, FancyBboxPatch
-from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
 
 from core.candles import marubozu_flags
 
@@ -92,18 +92,17 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
     if any(col not in df.columns for col in required):
         return None
 
-    # ==================================================
-    # نافذة الرسم: 100 شمعة على الأقل
-    # ==================================================
+    # ================================================
+    # عدد الشموع: 100 شمعة على الأقل
+    # ================================================
 
     bars = max(100, int(getattr(config, "CHART_BARS", 100)))
 
-    # نبدأ من موضع الإشارة ونحاول إظهار التاريخ السابق
     start_i = max(0, i - bars + 1)
     end_i = i + 1
 
     # إذا لم تتوفر 100 شمعة قبل الإشارة،
-    # نوسّع النافذة لإظهار 100 شمعة حول موضعها.
+    # نعرض شموعاً بعدها عند توفرها لإكمال النافذة.
     if end_i - start_i < 100 and len(df) >= 100:
         start_i = max(0, min(i - 99, len(df) - 100))
         end_i = min(len(df), start_i + 100)
@@ -118,18 +117,25 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
     l = view["low"].to_numpy(dtype=float)
     c = view["close"].to_numpy(dtype=float)
 
+    count = len(view)
+
     if not np.isfinite(c).any():
         return None
 
-    count = len(view)
-
-    # موقع شمعة الإشارة داخل نافذة الرسم
     signal_x = i - start_i
 
-    last = float(c[-1])
-    prev = float(c[-2]) if count > 1 else last
+    # ================================================
+    # الألوان الأصلية
+    # ================================================
 
-    change = (last / prev - 1) * 100 if prev else 0
+    bg = "#FFFFFF"
+    black = "#111111"
+    blue = "#174A78"
+    green = "#087D50"
+    red = "#C13D3D"
+    gold = "#D5A642"
+    grid_color = "#E5E5E5"
+    muted = "#777777"
 
     mode = getattr(config, "CHART_TEXT", "ar")
 
@@ -139,44 +145,37 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
     def fmt(value):
         return f"{value:,.2f}"
 
-    # ==================================================
-    # الهوية البصرية
-    # ==================================================
+    # ================================================
+    # السعر والتغير
+    # ================================================
 
-    navy = "#102943"
-    navy2 = "#183B5B"
-    gold = "#D5A642"
+    last = float(c[-1])
 
-    green = "#15966A"
-    red = "#D95752"
-    blue = "#2866A0"
-    purple = "#8054B5"
+    prev = float(c[-2]) if count > 1 else last
 
-    muted = "#718096"
-    bg = "#F1F4F8"
-    white = "#FFFFFF"
-    border = "#DCE3EC"
-
-    # ==================================================
-    # بيانات الحجم
-    # ==================================================
-
-    volume = (
-        view["volume"].fillna(0).to_numpy(dtype=float)
-        if "volume" in view.columns
-        else np.zeros(count)
+    change = (
+        (last / prev - 1) * 100
+        if prev else 0
     )
+
+    # ================================================
+    # حجم التداول
+    # ================================================
+
+    if "volume" in view.columns:
+        volume = (
+            view["volume"]
+            .fillna(0)
+            .to_numpy(dtype=float)
+        )
+    else:
+        volume = np.zeros(count)
 
     vavg = (
-        view["volume"].rolling(20).mean().to_numpy(dtype=float)
-        if "volume" in view.columns
-        else np.full(count, np.nan)
-    )
-
-    vr = (
-        volume[-1] / vavg[-1]
-        if len(vavg) and np.isfinite(vavg[-1]) and vavg[-1] > 0
-        else None
+        pd.Series(volume)
+        .rolling(20)
+        .mean()
+        .to_numpy(dtype=float)
     )
 
     high_volume = (
@@ -185,39 +184,21 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
         & (volume >= vavg * config.VOL_MULT)
     )
 
+    # ================================================
+    # شموع الماروبوزو
+    # ================================================
+
     mb, mr = marubozu_flags(
-        o, h, l, c, config.MARU_BODY
+        o,
+        h,
+        l,
+        c,
+        config.MARU_BODY
     )
 
-    # ==================================================
-    # حساب الاتجاه
-    # ==================================================
-
-    sma20 = pd.Series(c).rolling(20).mean().iloc[-1]
-    sma50 = pd.Series(c).rolling(50).mean().iloc[-1]
-
-    if pd.notna(sma20) and last > sma20:
-        trend = "صاعد"
-        trend_color = green
-    elif pd.notna(sma20) and last < sma20:
-        trend = "هابط"
-        trend_color = red
-    else:
-        trend = "غير محدد"
-        trend_color = muted
-
-    if pd.notna(sma50):
-        trend_detail = (
-            "السعر أعلى متوسط 50"
-            if last > sma50
-            else "السعر أسفل متوسط 50"
-        )
-    else:
-        trend_detail = "لا تتوفر بيانات كافية"
-
-    # ==================================================
-    # تجهيز مستويات الأحداث
-    # ==================================================
+    # ================================================
+    # تجهيز الأحداث والمستويات
+    # ================================================
 
     levels = []
 
@@ -248,152 +229,32 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
         except (ValueError, TypeError, KeyError):
             continue
 
-    # ==================================================
-    # إنشاء اللوحة
-    # ==================================================
+    # ================================================
+    # إنشاء الرسم
+    # ================================================
 
     fig = Figure(
-        figsize=(18, 11),
+        figsize=(15, 9),
         dpi=170,
         facecolor=bg
     )
 
-    def card(x, y, w, height, face=white, edge=border):
-        p = FancyBboxPatch(
-            (x, y),
-            w,
-            height,
-            boxstyle="round,pad=0.006,rounding_size=0.012",
-            transform=fig.transFigure,
-            facecolor=face,
-            edgecolor=edge,
-            linewidth=0.9,
-            zorder=2
-        )
-        fig.add_artist(p)
+    # مساحة السعر
+    ax = fig.add_axes([0.075, 0.29, 0.84, 0.59])
 
-    def txt(
-        x,
-        y,
-        value,
-        size=10,
-        color=navy,
-        weight="normal",
-        ha="center"
-    ):
-        fig.text(
-            x,
-            y,
-            value,
-            fontsize=size,
-            color=color,
-            fontweight=weight,
-            ha=ha,
-            va="center",
-            zorder=10
-        )
-
-    # ==================================================
-    # الرأس
-    # ==================================================
-
-    header = FancyBboxPatch(
-        (0.025, 0.875),
-        0.95,
-        0.105,
-        boxstyle="round,pad=0.006,rounding_size=0.014",
-        transform=fig.transFigure,
-        facecolor=navy,
-        edgecolor=gold,
-        linewidth=1.5,
-        zorder=3
-    )
-
-    fig.add_artist(header)
-
-    txt(0.075, 0.932, "RASED", 27, gold, "bold")
-    txt(0.075, 0.900, "MARKET INTELLIGENCE", 7, white, "bold")
-
-    txt(0.48, 0.943, tx(name), 19, white, "bold")
-    txt(0.48, 0.906, ticker, 11, "#C9D5E2", "bold")
-
-    txt(0.87, 0.940, fmt(last), 24, white, "bold")
-
-    txt(
-        0.87,
-        0.902,
-        f"{change:+.2f}%",
-        13,
-        "#48D6A0" if change >= 0 else "#FF8A83",
-        "bold"
-    )
-
-    # ==================================================
-    # شريط المعلومات
-    # ==================================================
-
-    card(0.035, 0.818, 0.93, 0.043, white)
-
-    try:
-        timestamp = pd.Timestamp(t_alert)
-
-        if timestamp.tzinfo is None:
-            timestamp = timestamp.tz_localize("UTC")
-
-        timestamp = timestamp.tz_convert("Asia/Riyadh")
-
-        time_text = timestamp.strftime("%Y-%m-%d %H:%M")
-
-    except Exception:
-        time_text = str(t_alert)
-
-    txt(
-        0.50,
-        0.839,
-        tx(
-            f"تحليل فني آلي  •  {time_text} بتوقيت الرياض"
-        ),
-        9,
-        muted
-    )
-
-    # ==================================================
-    # مساحة الشارت الرئيسية
-    # ==================================================
-
-    card(0.035, 0.355, 0.665, 0.445)
-
-    ax = fig.add_axes([0.065, 0.405, 0.595, 0.345])
-    ax.set_facecolor(white)
+    ax.set_facecolor(bg)
 
     x = np.arange(count)
-    width = 0.66
+    candle_width = 0.62
 
-    # المتوسطات المتحركة
-    close_series = pd.Series(c)
+    # ================================================
+    # المتوسطات؟ لا نضيف مؤشرات غير موجودة في التصميم
+    # ================================================
 
-    ma20 = close_series.rolling(20).mean()
-    ma50 = close_series.rolling(50).mean()
+    # ================================================
+    # رسم الشموع
+    # ================================================
 
-    ax.plot(
-        x,
-        ma20,
-        color=gold,
-        linewidth=1.15,
-        alpha=0.9,
-        zorder=2
-    )
-
-    ax.plot(
-        x,
-        ma50,
-        color=blue,
-        linewidth=1.0,
-        alpha=0.8,
-        zorder=2
-    )
-
-    # الشموع
     for j in range(count):
 
         if not all(
@@ -403,23 +264,32 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
             continue
 
         bullish = c[j] >= o[j]
-        color = green if bullish else red
 
+        # الشمعة الصاعدة بيضاء والهابطة سوداء
+        face = "#FFFFFF" if bullish else black
+        edge = black
+
+        # الحجم العالي باللون الأزرق
         if high_volume[j]:
-            color = "#234D7B"
+            face = blue
+            edge = blue
 
+        # الماروبوزو بالأخضر والأحمر
         if mb[j]:
-            color = "#087D50"
+            face = green
+            edge = green
         elif mr[j]:
-            color = "#C13D3D"
+            face = red
+            edge = red
 
+        # الظل
         ax.vlines(
             j,
             l[j],
             h[j],
-            color="#344256",
-            linewidth=0.75,
-            zorder=3
+            color=black,
+            linewidth=0.85,
+            zorder=2
         )
 
         body = max(
@@ -429,66 +299,43 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
 
         ax.add_patch(
             Rectangle(
-                (j - width / 2, min(o[j], c[j])),
-                width,
+                (j - candle_width / 2, min(o[j], c[j])),
+                candle_width,
                 body,
-                facecolor=color,
-                edgecolor=color,
-                linewidth=0.6,
-                zorder=4
+                facecolor=face,
+                edgecolor=edge,
+                linewidth=0.85,
+                zorder=3
             )
         )
 
-        # إبراز آخر شمعة
-        if j == count - 1:
+        # إطار ذهبي لشمعة الإشارة
+        if j == signal_x:
             ax.add_patch(
                 Rectangle(
-                    (j - width / 2 - 0.10, min(o[j], c[j])),
-                    width + 0.20,
+                    (
+                        j - candle_width / 2 - 0.10,
+                        min(o[j], c[j])
+                    ),
+                    candle_width + 0.20,
                     body,
                     facecolor="none",
                     edgecolor=gold,
                     linewidth=1.8,
-                    zorder=6
+                    zorder=5
                 )
             )
 
-    # ==================================================
-    # تمييز شمعة الإشارة
-    # ==================================================
-
-    if 0 <= signal_x < count:
-
-        ax.axvline(
-            signal_x,
-            color=purple,
-            linestyle=":",
-            linewidth=1.5,
-            alpha=0.9,
-            zorder=1
-        )
-
-        ax.annotate(
-            tx("شمعة الإشارة"),
-            xy=(signal_x, h[signal_x]),
-            xytext=(0, 15),
-            textcoords="offset points",
-            ha="center",
-            fontsize=7,
-            color=purple,
-            fontweight="bold"
-        )
-
-    # ==================================================
-    # مستويات الدعم والمقاومة والاختراق
-    # ==================================================
+    # ================================================
+    # مستويات الاختراق والكسر
+    # ================================================
 
     level_colors = [
-        gold,
-        blue,
-        purple,
-        green,
-        red
+        "#D5A642",
+        "#174A78",
+        "#8054B5",
+        "#15966A",
+        "#D95752"
     ]
 
     for k, (kind, tf, level) in enumerate(levels[:5]):
@@ -500,7 +347,7 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
             color=color,
             linestyle="--",
             linewidth=1.15,
-            alpha=0.85,
+            alpha=0.9,
             zorder=1
         )
 
@@ -515,55 +362,76 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
         ax.annotate(
             f"{label} | {tf_label}",
             xy=(count - 1, level),
-            xytext=(-8, 7 if k % 2 == 0 else -10),
+            xytext=(-7, 8 if k % 2 == 0 else -11),
             textcoords="offset points",
             ha="right",
-            fontsize=7,
+            fontsize=8,
             color=color,
             bbox=dict(
                 boxstyle="round,pad=0.25",
-                facecolor=white,
+                facecolor="white",
                 edgecolor=color,
                 alpha=0.95
-            )
+            ),
+            zorder=6
         )
 
-    # خط السعر الحالي
+    # ================================================
+    # خط السعر الأخير
+    # ================================================
+
     ax.axhline(
         last,
         color=gold,
         linestyle=":",
-        linewidth=1.2,
-        alpha=0.95
+        linewidth=1.1,
+        alpha=0.9
     )
 
-    price_min = np.nanmin(l)
-    price_max = np.nanmax(h)
-    price_range = price_max - price_min
+    # ================================================
+    # حدود السعر
+    # ================================================
 
-    if price_range > 0:
-        margin = price_range * 0.10
-        ax.set_ylim(
-            price_min - margin,
-            price_max + margin
-        )
+    valid_low = l[np.isfinite(l)]
+    valid_high = h[np.isfinite(h)]
+
+    if len(valid_low) and len(valid_high):
+
+        price_min = np.min(valid_low)
+        price_max = np.max(valid_high)
+
+        price_range = price_max - price_min
+
+        if price_range > 0:
+            margin = price_range * 0.10
+
+            ax.set_ylim(
+                price_min - margin,
+                price_max + margin
+            )
 
     ax.set_xlim(-1, count)
 
+    # الأسعار على اليمين
     ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
 
     ax.grid(
         True,
         linestyle=":",
-        linewidth=0.6,
-        alpha=0.3
+        linewidth=0.65,
+        color=grid_color,
+        alpha=0.9
     )
 
-    # توزيع التواريخ على كامل الشارت
+    # ================================================
+    # المحور الزمني
+    # ================================================
+
     positions = np.linspace(
         0,
         count - 1,
-        min(9, count),
+        min(10, count),
         dtype=int
     )
 
@@ -587,145 +455,81 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
     ax.set_xticklabels(labels, fontsize=8)
 
     ax.tick_params(
-        axis="y",
+        axis="both",
         labelsize=8,
         colors=muted
-    )
-
-    ax.tick_params(
-        axis="x",
-        labelsize=8,
-        colors=muted
-    )
-
-    ax.set_title(
-        tx(f"حركة السعر — {count} شمعة"),
-        fontsize=12,
-        fontweight="bold",
-        color=navy,
-        pad=12
     )
 
     for spine in ax.spines.values():
-        spine.set_color(border)
+        spine.set_color("#CCCCCC")
+        spine.set_linewidth(0.7)
 
-    # ==================================================
-    # لوحة التحليل الجانبية
-    # ==================================================
+    # ================================================
+    # عنوان الشارت
+    # ================================================
 
-    card(0.72, 0.355, 0.245, 0.445, navy, gold)
+    try:
+        timestamp = pd.Timestamp(t_alert)
 
-    txt(0.842, 0.765, tx("لوحة التحليل"), 15, gold, "bold")
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.tz_localize("UTC")
 
-    txt(
-        0.842,
-        0.710,
-        tx("الاتجاه العام"),
-        10,
-        "#C9D5E2"
+        timestamp = timestamp.tz_convert("Asia/Riyadh")
+
+        time_text = timestamp.strftime("%Y-%m-%d %H:%M")
+
+    except Exception:
+        time_text = str(t_alert)
+
+    title = (
+        f"{name} ({ticker})  |  {fmt(last)}  |  "
+        f"{change:+.2f}%  |  {time_text}"
     )
 
-    txt(
-        0.842,
-        0.674,
-        tx(trend),
-        19,
-        trend_color,
-        "bold"
+    ax.set_title(
+        tx(title),
+        fontsize=13,
+        fontweight="bold",
+        color=black,
+        pad=16
     )
 
-    fig.add_artist(
-        Line2D(
-            [0.75, 0.935],
-            [0.645, 0.645],
-            transform=fig.transFigure,
-            color="#49627B",
-            linewidth=0.8
-        )
-    )
+    # ================================================
+    # حجم التداول أسفل الشارت
+    # ================================================
 
-    txt(
-        0.842,
-        0.612,
-        tx("قوة حجم التداول"),
-        10,
-        "#C9D5E2"
-    )
+    axv = fig.add_axes([0.075, 0.105, 0.84, 0.12])
 
-    txt(
-        0.842,
-        0.575,
-        f"{vr:.2f}x" if vr is not None else "--",
-        23,
-        "#48D6A0" if vr is not None and vr >= 1.5 else white,
-        "bold"
-    )
-
-    fig.add_artist(
-        Line2D(
-            [0.75, 0.935],
-            [0.545, 0.545],
-            transform=fig.transFigure,
-            color="#49627B",
-            linewidth=0.8
-        )
-    )
-
-    txt(
-        0.842,
-        0.512,
-        tx("العوامل المرصودة"),
-        10,
-        "#C9D5E2"
-    )
-
-    txt(
-        0.842,
-        0.475,
-        str(len(events or [])),
-        24,
-        gold,
-        "bold"
-    )
-
-    txt(
-        0.842,
-        0.423,
-        tx("آخر سعر مسجل"),
-        10,
-        "#C9D5E2"
-    )
-
-    txt(
-        0.842,
-        0.390,
-        fmt(last),
-        17,
-        white,
-        "bold"
-    )
-
-    # ==================================================
-    # حجم التداول
-    # ==================================================
-
-    card(0.035, 0.235, 0.665, 0.100)
-
-    axv = fig.add_axes([0.065, 0.255, 0.595, 0.055])
-    axv.set_facecolor(white)
+    axv.set_facecolor(bg)
 
     for j in range(count):
 
-        color = green if c[j] >= o[j] else red
+        if not np.isfinite(volume[j]):
+            continue
+
+        bullish = c[j] >= o[j]
+
+        color = "#FFFFFF" if bullish else black
+        edge = black
 
         if high_volume[j]:
-            color = "#234D7B"
+            color = blue
+            edge = blue
+
+        if mb[j]:
+            color = green
+            edge = green
+        elif mr[j]:
+            color = red
+            edge = red
 
         axv.bar(
             j,
             volume[j],
             color=color,
-            width=0.66
+            edgecolor=edge,
+            linewidth=0.45,
+            width=candle_width
         )
 
     axv.set_xlim(-1, count)
@@ -734,136 +538,35 @@ def make_chart(df, i, events, name, ticker, t_alert, config):
 
     axv.grid(
         axis="y",
-        alpha=0.2
+        linestyle=":",
+        linewidth=0.5,
+        alpha=0.4
     )
 
     for spine in axv.spines.values():
         spine.set_visible(False)
 
-    txt(
-        0.36,
-        0.320,
-        tx("نشاط وحجم التداول"),
-        10,
-        navy,
-        "bold"
-    )
+    # ================================================
+    # معلومات أسفل الرسم
+    # ================================================
 
-    # ==================================================
-    # البطاقات السفلية
-    # ==================================================
-
-    card_y = 0.105
-    card_h = 0.105
-    card_w = 0.218
-
-    card_xs = [
-        0.035,
-        0.275,
-        0.515,
-        0.755
-    ]
-
-    data_cards = [
-        ("السعر الحالي", fmt(last), gold),
-        (
-            "التغير السعري",
-            f"{change:+.2f}%",
-            green if change >= 0 else red
-        ),
-        (
-            "قوة الحجم",
-            f"{vr:.2f}x" if vr is not None else "--",
-            blue
-        ),
-        (
-            "الإشارات الفنية",
-            str(len(events or [])),
-            purple
-        )
-    ]
-
-    for x0, (heading, value, accent) in zip(
-        card_xs,
-        data_cards
-    ):
-
-        card(
-            x0,
-            card_y,
-            card_w,
-            card_h
-        )
-
-        fig.add_artist(
-            FancyBboxPatch(
-                (x0, card_y),
-                0.006,
-                card_h,
-                boxstyle="round,pad=0",
-                transform=fig.transFigure,
-                facecolor=accent,
-                edgecolor=accent,
-                zorder=4
-            )
-        )
-
-        txt(
-            x0 + card_w / 2,
-            0.177,
-            tx(heading),
-            10,
-            muted,
-            "bold"
-        )
-
-        txt(
-            x0 + card_w / 2,
-            0.133,
-            value,
-            18,
-            navy,
-            "bold"
-        )
-
-    # ==================================================
-    # التذييل
-    # ==================================================
-
-    footer = FancyBboxPatch(
-        (0.025, 0.025),
-        0.95,
-        0.055,
-        boxstyle="round,pad=0.004,rounding_size=0.01",
-        transform=fig.transFigure,
-        facecolor=navy,
-        edgecolor=gold,
-        linewidth=0.8,
-        zorder=3
-    )
-
-    fig.add_artist(footer)
-
-    txt(
+    fig.text(
         0.50,
-        0.052,
-        "RASED  |  " + tx("رؤية أعمق للسوق"),
-        11,
-        gold,
-        "bold"
+        0.055,
+        tx(
+            f"عدد الشموع: {count}  |  "
+            f"السعر: {fmt(last)}  |  "
+            f"التغير: {change:+.2f}%"
+        ),
+        ha="center",
+        va="center",
+        fontsize=9,
+        color=muted
     )
 
-    txt(
-        0.91,
-        0.052,
-        tx("تحليل آلي"),
-        9,
-        white
-    )
-
-    # ==================================================
+    # ================================================
     # إخراج الصورة
-    # ==================================================
+    # ================================================
 
     buffer = io.BytesIO()
 
