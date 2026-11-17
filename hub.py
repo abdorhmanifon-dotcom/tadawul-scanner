@@ -30,11 +30,7 @@ def main():
 
     for config, symbols in markets:
         try:
-            run_market(
-                config=config,
-                symbols=symbols,
-                dry_run=dry_run
-            )
+            run_market(config=config, symbols=symbols, dry_run=dry_run, force=True)
 
         except Exception as error:
             print(
