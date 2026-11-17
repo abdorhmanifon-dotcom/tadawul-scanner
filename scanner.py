@@ -1,3 +1,4 @@
+import os
 import io
 import numpy as np
 import pandas as pd
@@ -53,7 +54,6 @@ SYMBOLS = {
     "2170.SR": "اللجين",
     "2180.SR": "فيبكو",
     "2200.SR": "أنابيب",
-    "2210.SR": "نماء للكيماويات",
     "2220.SR": "معدنية",
     "2223.SR": "لوبريف",
     "2300.SR": "صناعة الورق",
@@ -218,22 +218,23 @@ SYMBOLS = {
     "GTLB": "جيت لاب",
     "S": "سينتينيل ون",
     "ESTC": "إيلاستيك",
-    "CFLT": "كونفلونت",
     "PCOR": "بروكور",
 }
 
-# ===== تيليجرام =====
-BOT_TOKEN = "9092598432:AAGARSJz4ye5PgDQVwwClyDa3jhS56Mp5_g"
-CHAT_ID = "7120527121"
-# REPLAY_RANGES = None   # بدون إعادة
-MAX_REPLAY = 3000      # أقصى عدد تنبيهات تُرسل في الإعادة
+# ===== تيليجرام (من Secrets في GitHub، وإلا القيم الاحتياطية) =====
+BOT_TOKEN = os.environ.get("BOT_TOKEN") or "9092598432:AAGARSJz4ye5PgDQVwwClyDa3jhS56Mp5_g"
+CHAT_ID = os.environ.get("CHAT_ID") or "7120527121"
+
+# ===== الإعادة التاريخية (غير مستخدمة في التشغيل المجدول) =====
+REPLAY_RANGES = None
+MAX_REPLAY = 300       # أقصى عدد تنبيهات تُرسل في الإعادة (للوضع القديم فقط)
 SEND_CHARTS = True     # إرفاق شارت مع كل تنبيه
-CHART_BARS = 180       # عدد الشموع في الشارت
+CHART_BARS = 500       # عدد الشموع في الشارت
 CHART_TEXT = "ar_manual"     # لغة كتابة الشارت: "ar_manual" عربي | "en" إنجليزي
 VOL_MULT = 2               # شمعة الأحجام: حجم الشمعة ≥ هذا المضاعف × متوسط 20 شمعة (تظهر بالأزرق الداكن)
 MARU_BODY = 0.85             # الماربوزو: نسبة الجسم من مدى الشمعة (أخضر كامل للصاعد، أحمر كامل للهابط)
 
-# ===== المتابعة الحية =====
+# ===== المتابعة الحية (للوضع القديم فقط) =====
 LIVE = True
 LIVE_HOURS = 8
 CHECK_EVERY_SEC = 120
@@ -242,7 +243,7 @@ SEND_WATCH = False     # True = إضافة إشارات "ترقب" (لمس ال�
 
 # ===== جودة التنبيهات (لتقليل العدد) =====
 MIN_SCORE = 7              # أقل درجة جودة (من 10) لإرسال التنبيه. ارفعها لتقليل العدد وخفضها لزيادته
-LEVEL_COOLDOWN_BARS = 3    # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (8 شموع × 30د = 4 ساعات)
+LEVEL_COOLDOWN_BARS = 8    # لا نكرر تنبيه على نفس المستوى والفاصل قبل هذا العدد من الشموع (8 شموع × 30د = 4 ساعات)
 USE_VOLUME = True          # احتساب حجم التداول في درجة الجودة
 TF_PTS = {"1س": 2, "4س": 3, "يومي": 4, "أسبوعي": 5}   # وزن الفريم في الدرجة
 
@@ -267,8 +268,13 @@ TF_RANK = {lab: k for k, (_, lab, _) in enumerate(HTF)}
 # ===================== البيانات =====================
 def load(ticker, interval, period):
     import yfinance as yf
-    df = yf.download(ticker, interval=interval, period=period,
-                     auto_adjust=False, progress=False)
+    periods = [period] + (["500d", "365d", "180d"] if interval == "1h" else [])
+    df = None
+    for p in periods:
+        df = yf.download(ticker, interval=interval, period=p,
+                         auto_adjust=False, progress=False)
+        if df is not None and not df.empty:
+            break
     if df is None or df.empty:
         return None
     if isinstance(df.columns, pd.MultiIndex):
@@ -873,6 +879,7 @@ def summary_text(sel):
 
 
 def main():
+    """الوضع القديم (حلقة طويلة). غير مستخدم عندما RUN_ONCE = True."""
     import time
     ok = send_telegram(f"✅ بدأ اختبار المؤشر على {len(SYMBOLS)} أسهم | إشارات على شمعة {NAMES[CHART_INTERVAL]} | "
                        f"قمم وقيعان: 1س/4س/يومي/أسبوعي | التأكيد بإغلاق شمعة {NAMES[CHART_INTERVAL]} | "
@@ -930,4 +937,87 @@ def main():
         print("تم الإيقاف.")
 
 
-main()
+# ===================== وضع الفحص الواحد (للتشغيل المجدول كل 30 دقيقة) =====================
+import json
+
+RUN_ONCE = True                  # True = فحص واحد ثم خروج (للتشغيل المجدول). False = الحلقة الطويلة القديمة
+STATE_FILE = "sent_state.json"   # يحفظ التنبيهات المرسلة عشان ما تتكرر بين التشغيلات
+ONCE_MAX_AGE_MIN = 90            # لا نرسل إلا تنبيهات أحدث من هذا العمر (بالدقايق)
+HEARTBEAT = True                 # رسالة "الفاحص شغّال" عند بداية جلسة كل سوق
+
+
+def _in_session(ticker, now_utc):
+    """هل سوق هذا السهم مفتوح الآن (مع 45 دقيقة بعد الإغلاق لالتقاط آخر شمعة)؟"""
+    tz, start_min = market(ticker)
+    t = now_utc.tz_convert(tz)
+    sa = ticker.endswith(".SR")
+    day_ok = (t.weekday() in (6, 0, 1, 2, 3)) if sa else (t.weekday() <= 4)   # السعودي: أحد-خميس | الأمريكي: اثنين-جمعة
+    end_min = (15 * 60 if sa else 16 * 60) + 45
+    mins = t.hour * 60 + t.minute
+    return day_ok and start_min <= mins <= end_min
+
+
+def _load_state():
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            st = json.load(f)
+        return set(st.get("sent", [])), dict(st.get("hb", {}))
+    except Exception:
+        return set(), {}
+
+
+def _save_state(sent, hb):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump({"sent": sorted(sent)[-6000:], "hb": hb}, f, ensure_ascii=False)
+
+
+def run_once():
+    import time
+    global SYMBOLS
+    now = pd.Timestamp.now(tz="UTC")
+    full = SYMBOLS
+    active = {k: v for k, v in full.items() if _in_session(k, now)}
+    print(f"الأسهم في الجلسة الآن: {len(active)} من {len(full)}")
+    if not active:
+        print("لا يوجد سوق مفتوح الآن. انتهى.")
+        return
+    sent, hb = _load_state()
+
+    if HEARTBEAT:
+        for mk, label, tz in (("SA", "السعودي", "Asia/Riyadh"), ("US", "الأمريكي", "America/New_York")):
+            n_mk = sum(1 for k in active if k.endswith(".SR") == (mk == "SA"))
+            today = now.tz_convert(tz).strftime("%Y-%m-%d")
+            if n_mk and hb.get(mk) != today:
+                send_telegram(f"🟢 الفاحص شغّال: بدأت جلسة السوق {label} ({n_mk} سهم) | {today}")
+                hb[mk] = today
+
+    SYMBOLS = active
+    try:
+        alerts, dfs = scan_all()
+    except Exception as ex:
+        send_telegram(f"⚠️ خطأ في الفحص: {ex}")
+        raise
+    finally:
+        SYMBOLS = full
+
+    n_sent = 0
+    if not alerts.empty:
+        for _, r in alerts.iterrows():
+            k = f'{r["الرمز"]}|{r["_t"]}'
+            if k in sent:
+                continue
+            sent.add(k)
+            age = (now - r["_t"]).total_seconds() / 60
+            if r["_score"] >= MIN_SCORE and age <= ONCE_MAX_AGE_MIN:
+                send_alert(r, dfs)
+                n_sent += 1
+                print("📨", r["السهم"], [e[:2] for e in r["_events"]], r["الوقت (السعودية)"])
+                time.sleep(1.5)
+    _save_state(sent, hb)
+    print(f"تم الفحص. تنبيهات مرسلة: {n_sent}")
+
+
+if RUN_ONCE:
+    run_once()
+else:
+    main()
