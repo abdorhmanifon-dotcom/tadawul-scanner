@@ -112,3 +112,99 @@ def swings(df, mult=3.0, atr_len=14, cap=60):
         index=df.index,
         columns=["aH", "aL", "fS", "fR"]
     )
+
+from core.timeframes import (
+    SECS,
+    HTF,
+    to_tz,
+    resample_session,
+    weekly_from_daily
+)
+
+
+def build_levels(df, ticker, loader, config):
+    chart_sec = SECS[config.CHART_INTERVAL]
+
+    sess_start = (
+        int(config.SESSION_START.split(":")[0]) * 60
+        + int(config.SESSION_START.split(":")[1])
+    )
+
+    src_h = None
+    daily = None
+    levels = []
+
+    for rule, label, secs in HTF:
+        if secs < chart_sec:
+            continue
+
+        if rule in ("1h", "4h"):
+            if src_h is None:
+                hh = loader(ticker, "1h", "730d")
+
+                src_h = (
+                    to_tz(hh, config.TIMEZONE)
+                    if hh is not None
+                    else (df if chart_sec <= 3600 else None)
+                )
+
+            if src_h is None:
+                continue
+
+            hdf = resample_session(
+                src_h,
+                60 if rule == "1h" else 240,
+                sess_start
+            )
+
+        else:
+            if daily is None:
+                d = loader(ticker, "1d", "5y")
+
+                daily = (
+                    to_tz(d, config.TIMEZONE)
+                    if d is not None
+                    else None
+                )
+
+            if daily is None:
+                continue
+
+            hdf = (
+                daily
+                if rule == "D"
+                else weekly_from_daily(
+                    daily,
+                    "W-THU" if ticker.endswith(".SR") else "W-FRI"
+                )
+            )
+
+        if hdf.empty:
+            continue
+
+        lv = swings(
+            hdf,
+            mult=config.ZZ_MULT,
+            atr_len=config.ATR_LEN
+        ).shift(1)
+
+        lv = lv.reindex(df.index, method="ffill")
+
+        window = pd.Timedelta(seconds=secs * config.RR_HTF_BARS)
+
+        for col in ("fS", "fR"):
+            s = lv[col]
+            chg = s.notna() & (s != s.shift(1))
+            t_chg = pd.Series(
+                df.index, index=df.index
+            ).where(chg).ffill()
+
+            age = pd.Series(
+                df.index, index=df.index
+            ) - t_chg
+
+            lv[col] = s.where(age <= window)
+
+        levels.append((label, secs, lv))
+
+    return levels
