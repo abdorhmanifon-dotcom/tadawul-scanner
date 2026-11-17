@@ -93,9 +93,7 @@ def chart_title(name, ticker, t_alert, mode="ar_manual"):
 
     return ar(f"{name} ({ticker}) | {time_text}", mode)
 
-
-
- def make_chart(df, i, events, name, ticker, t_alert, config):
+def make_chart(df, i, events, name, ticker, t_alert, config):
     if df is None or df.empty or i < 0 or i >= len(df):
         return None
 
